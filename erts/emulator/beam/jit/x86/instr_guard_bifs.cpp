@@ -273,6 +273,9 @@ void BeamModuleAssembler::emit_bif_byte_size(const ArgWord &Bif,
  */
 
 void BeamGlobalAssembler::emit_handle_element_error() {
+#if HALFWORD_HEAP
+    a.ud2(); // FIXME
+#else
     static ErtsCodeMFA mfa = {am_erlang, am_element, 2};
 
     a.mov(getXRef(0), ARG1);
@@ -281,6 +284,7 @@ void BeamGlobalAssembler::emit_handle_element_error() {
     a.mov(ARG4, imm(&mfa));
 
     a.jmp(labels[raise_exception]);
+#endif
 }
 
 /* ARG1 = Position (1-based)
@@ -456,7 +460,7 @@ void BeamModuleAssembler::emit_bif_element(const ArgLabel &Fail,
 
             emit_is_boxed(error, Tuple, ARG2, dist);
 
-            a.mov(RETd, emit_boxed_val(boxed_ptr, 0, sizeof(Uint32)));
+            a.mov(RETd, emit_boxed_val(boxed_ptr, RET, 0, sizeof(Uint32)));
             a.cmp(RETd, imm(make_arityval_unchecked(position)));
 
             if (Fail.get() == 0) {
@@ -485,7 +489,10 @@ void BeamModuleAssembler::emit_bif_element(const ArgLabel &Fail,
             }
         }
 
-        a.mov(RET, emit_boxed_val(boxed_ptr, position * sizeof(Eterm)));
+        emit_load_eterm(RET,
+                        emit_boxed_val(boxed_ptr,
+                                       position * sizeof(Eterm),
+                                       sizeof(Eterm)));
     } else {
         /* The code is too large to inline. Call a shared fragment.
          *
@@ -542,7 +549,7 @@ void BeamModuleAssembler::emit_bif_hd(const ArgSource &Src,
     a.bind(good_cons);
     {
         x86::Gp boxed_ptr = emit_ptr_val(RET, RET);
-        a.mov(ARG2, getCARRef(boxed_ptr));
+        emit_load_CAR(ARG2, boxed_ptr);
         mov_arg(Hd, ARG2);
     }
 }

@@ -215,6 +215,12 @@ protected:
 
     enum Distance { dShort, dLong };
 
+#if HALFWORD_HEAP
+    const x86::Mem HALFWORD_START_ADDR = getSchedulerRegRef(
+            offsetof(ErtsSchedulerRegisters, aux_regs.d.halfword_start_addr),
+            sizeof(UWord));
+#endif
+
     constexpr x86::Mem getRuntimeStackRef() const {
         int base = offsetof(ErtsSchedulerRegisters, aux_regs.d.runtime_stack);
 
@@ -231,8 +237,31 @@ protected:
 #    endif
 
     constexpr x86::Mem getCPRef() const {
+#    if HALFWORD_HEAP
+        return x86::dword_ptr(E);
+#    else
         return x86::qword_ptr(E);
+#    endif
     }
+
+#    if HALFWORD_HEAP
+    void store_cp(const x86::Gp src) {
+        a.mov(x86::dword_ptr(E), src.r32());
+    }
+
+    void load_cp(const x86::Gp &dst) {
+        a.mov(dst.r32(), x86::dword_ptr(E));
+    }
+
+#    else
+    void store_cp(const x86::Gp src) {
+        a.mov(x86::qword_ptr(E), src);
+    }
+
+    void load_cp(const x86::Gp &dst) {
+        a.mov(dst, x86::qword_ptr(E));
+    }
+#    endif
 #endif
 
     constexpr x86::Mem getSchedulerRegRef(int offset,
@@ -255,7 +284,7 @@ protected:
         return getSchedulerRegRef(base + offset, size);
     }
 
-    constexpr x86::Mem getXRef(int index, size_t size = sizeof(UWord)) const {
+    constexpr x86::Mem getXRef(int index, size_t size = sizeof(Eterm)) const {
         int base = offsetof(ErtsSchedulerRegisters, x_reg_array.d);
         int offset = index * sizeof(Eterm);
 
@@ -263,25 +292,107 @@ protected:
         return getSchedulerRegRef(base + offset, size);
     }
 
-    constexpr x86::Mem getYRef(int index, size_t size = sizeof(UWord)) const {
+    constexpr x86::Mem getYRef(int index, size_t size = sizeof(Eterm)) const {
         ASSERT(index >= 0 && index <= 1023);
 
-#ifdef NATIVE_ERLANG_STACK
+#if defined(NATIVE_ERLANG_STACK)
         return x86::Mem(E, index * sizeof(Eterm), size);
 #else
         return x86::Mem(E, (index + CP_SIZE) * sizeof(Eterm), size);
 #endif
     }
 
-    constexpr x86::Mem getCARRef(x86::Gp Src,
-                                 size_t size = sizeof(UWord)) const {
-        return x86::Mem(Src, -TAG_PRIMARY_LIST, size);
+    void load_pair_component(x86::Gp Dst, x86::Gp Src, size_t offset) {
+        const size_t size = sizeof(Eterm);
+#if HALFWORD_HEAP
+        x86::Mem mem(Dst, Src, 0, offset - TAG_PRIMARY_LIST, size);
+        a.mov(Dst, HALFWORD_START_ADDR);
+        a.mov(Dst.r32(), mem);
+#else
+        x86::Mem mem(Src, offset - TAG_PRIMARY_LIST, size);
+        a.mov(Dst, mem);
+#endif
     }
 
-    constexpr x86::Mem getCDRRef(x86::Gp Src,
-                                 size_t size = sizeof(UWord)) const {
-        return x86::Mem(Src, -TAG_PRIMARY_LIST + sizeof(Eterm), size);
+    void emit_load_CAR(x86::Gp Dst, x86::Gp Src) {
+        load_pair_component(Dst, Src, 0);
     }
+
+    void emit_load_CDR(x86::Gp Dst, x86::Gp Src) {
+        load_pair_component(Dst, Src, sizeof(Eterm));
+    }
+
+    void emit_cmp_pair_component(x86::Gp Src,
+                                 const asmjit::Operand &key,
+                                 x86::Gp spill,
+                                 size_t offset) {
+        const size_t size = sizeof(Eterm);
+#if HALFWORD_HEAP
+        x86::Mem mem(spill, Src, 0, offset - TAG_PRIMARY_LIST, size);
+        a.mov(spill, HALFWORD_START_ADDR);
+#else
+        x86::Mem mem(Src, offset - TAG_PRIMARY_LIST, size);
+#    ifdef DEBUG
+        a.mov(spill, ERTS_HOLE_MARKER);
+#    endif
+#endif
+        if (key.is_reg()) {
+            a.cmp(mem, key.as<x86::Gp>());
+        } else if (key.is_imm()) {
+            a.cmp(mem, key.as<Imm>());
+        } else {
+            ERTS_ASSERT(0);
+        }
+    }
+
+    void emit_cmp_CAR(x86::Gp Src, const asmjit::Operand &key, x86::Gp spill) {
+        emit_cmp_pair_component(Src, key, spill, 0);
+    }
+
+    void emit_cmp_CDR(x86::Gp Src, const asmjit::Operand &key, x86::Gp spill) {
+        emit_cmp_pair_component(Src, key, spill, sizeof(Eterm));
+    }
+
+    void emit_load_eterm(const x86::Gp &Dst, const x86::Mem &mem) {
+        ERTS_ASSERT(mem.size() == sizeof(Eterm));
+#if HALFWORD_HEAP
+        x86::Mem m = mem;
+
+        a.mov(Dst, HALFWORD_START_ADDR);
+        ERTS_ASSERT(!mem.has_index());
+        m.set_index(Dst);
+        m.set_shift(0);
+        a.mov(Dst.r32(), m);
+#else
+        a.mov(Dst, mem);
+#endif
+    }
+
+    void emit_load_value(const x86::Gp &Dst, const x86::Mem &mem) {
+        switch (mem.size()) {
+        case 4:
+            a.mov(Dst.r32(), mem);
+            break;
+        case 8:
+            a.mov(Dst.r64(), mem);
+            break;
+        default:
+            ERTS_ASSERT(0);
+            break;
+        }
+    }
+
+    template<typename T, typename F>
+    constexpr x86::Mem field_mem(const x86::Gp &base,
+                                 size_t offset,
+                                 F T::* /*member*/) {
+        return x86::Mem(base,
+                        static_cast<int32_t>(offset),
+                        static_cast<uint32_t>(sizeof(F)));
+    }
+
+#define PROC_FIELD_REF(field)                                                  \
+    field_mem(c_p, offsetof(Process, field), &Process::field)
 
     void align_erlang_cp() {
         /* Align so that the current address forms a valid CP. */
@@ -342,7 +453,7 @@ protected:
 
         /* Save the return CP on the stack. */
         a.lea(spill, x86::qword_ptr(next));
-        a.mov(getCPRef(), spill);
+        store_cp(spill);
 
         a.jmp(Target);
 
@@ -565,13 +676,16 @@ protected:
     }
 
     constexpr x86::Mem getArgRef(const ArgRegister &arg,
-                                 size_t size = sizeof(UWord)) const {
+                                 size_t size = sizeof(Eterm)) const {
         if (arg.isXRegister()) {
             return getXRef(arg.as<ArgXRegister>().get(), size);
         } else if (arg.isYRegister()) {
             return getYRef(arg.as<ArgYRegister>().get(), size);
         }
 
+#if HALFWORD_HEAP
+        ERTS_ASSERT(0);
+#endif
         return getFRef(arg.as<ArgFRegister>().get(), size);
     }
 
@@ -954,6 +1068,34 @@ protected:
         return x86::Mem(Src, bytes - TAG_PRIMARY_BOXED, size);
     }
 
+    x86::Mem emit_boxed_val(x86::Gp Src,
+                            x86::Gp spill,
+                            int32_t bytes,
+                            size_t size) {
+        ASSERT(bytes % sizeof(Eterm) == 0);
+#if HALFWORD_HEAP
+        a.mov(spill, HALFWORD_START_ADDR);
+        return x86::Mem(spill, Src, 0, bytes - TAG_PRIMARY_BOXED, size);
+#else
+#    ifdef DEBUG
+        a.mov(spill, ERTS_HOLE_MARKER);
+#    endif
+        return emit_boxed_val(Src, bytes, size);
+#endif
+    }
+
+    void emit_compress_pointer(const x86::Gp Reg) {
+#if HALFWORD_HEAP
+        a.sub(Reg, HALFWORD_START_ADDR);
+#endif
+    }
+
+    void emit_expand_pointer(const x86::Gp Reg) {
+#if HALFWORD_HEAP
+        a.add(Reg, HALFWORD_START_ADDR);
+#endif
+    }
+
     void emit_test_the_non_value(x86::Gp Reg) {
         if (THE_NON_VALUE == 0) {
             a.test(Reg.r32(), Reg.r32());
@@ -1154,6 +1296,10 @@ class BeamModuleAssembler : public BeamAssembler,
     /* Store CPU register into memory and update the cache. */
     void store_cache(x86::Gp src, x86::Mem mem_dst) {
         reg_cache.consolidate(a.offset());
+#if HALFWORD_HEAP
+        ERTS_ASSERT(mem_dst.size() == 4);
+        src = src.r32();
+#endif
         a.mov(mem_dst, src);
         reg_cache.put(mem_dst, src);
         reg_cache.update(a.offset());
@@ -1174,6 +1320,10 @@ class BeamModuleAssembler : public BeamAssembler,
             }
         } else {
             /* Not cached. Load and update cache. */
+#if HALFWORD_HEAP
+            ERTS_ASSERT(mem.size() == 4);
+            dst = dst.r32();
+#endif
             a.mov(dst, mem);
             reg_cache.invalidate(dst);
             reg_cache.put(mem, dst);
@@ -1184,6 +1334,10 @@ class BeamModuleAssembler : public BeamAssembler,
     template<typename L, typename... Any>
     void preserve_cache(L generate, Any... clobber) {
         bool valid = reg_cache.validAt(a.offset());
+
+        if (!valid) {
+            reg_cache.invalidate();
+        }
 
         generate();
 
@@ -1208,6 +1362,11 @@ class BeamModuleAssembler : public BeamAssembler,
     }
 
     void mov_preserve_cache(x86::Mem dst, x86::Gp src) {
+#if HALFWORD_HEAP
+        if (dst.size() == 4) {
+            src = src.r32();
+        }
+#endif
         preserve_cache(
                 [&]() {
                     a.mov(dst, src);
@@ -1224,6 +1383,11 @@ class BeamModuleAssembler : public BeamAssembler,
     }
 
     void mov_preserve_cache(x86::Gp dst, x86::Mem src) {
+#if HALFWORD_HEAP
+        if (src.size() == 4) {
+            dst = dst.r32();
+        }
+#endif
         preserve_cache(
                 [&]() {
                     a.mov(dst, src);
@@ -1239,6 +1403,11 @@ class BeamModuleAssembler : public BeamAssembler,
 
     void cmp_preserve_cache(x86::Mem mem, x86::Gp reg) {
         preserve_cache([&]() {
+#if HALFWORD_HEAP
+            if (mem.size() == 4) {
+                reg = reg.r32();
+            }
+#endif
             a.cmp(mem, reg);
         });
     }
@@ -1252,6 +1421,24 @@ class BeamModuleAssembler : public BeamAssembler,
     /* Maps code pointers to thunks that jump to them, letting us treat global
      * fragments as if they were local. */
     std::unordered_map<void (*)(), Label> _dispatchTable;
+
+    void load_pair_component_preserve_cache(x86::Gp Dst,
+                                            x86::Gp Src,
+                                            size_t offset) {
+        preserve_cache(
+                [&]() {
+                    load_pair_component(Dst, Src, offset);
+                },
+                Dst);
+    }
+
+    void emit_load_CAR(x86::Gp Dst, x86::Gp Src) {
+        load_pair_component_preserve_cache(Dst, Src, 0);
+    }
+
+    void emit_load_CDR(x86::Gp Dst, x86::Gp Src) {
+        load_pair_component_preserve_cache(Dst, Src, sizeof(Eterm));
+    }
 
 public:
     BeamModuleAssembler(BeamGlobalAssembler *ga,
@@ -1836,7 +2023,11 @@ protected:
                 from_reg = spill;
                 mov_arg(from_reg, from);
             }
+#if HALFWORD_HEAP
+            mov_arg(to, from_reg.r32());
+#else
             mov_arg(to, from_reg);
+#endif
         }
     }
 
