@@ -106,8 +106,12 @@ void BeamGlobalAssembler::emit_i_bif_body_shared() {
          * clobbered on exceptions. */
         a.mov(ARG2, TMP_MEM1q);
         for (int i = 0; i < 3; i++) {
-            a.mov(ARG1, x86::qword_ptr(ARG2, i * sizeof(Eterm)));
-            a.mov(getXRef(i), ARG1);
+#if HALFWORD_HEAP
+            a.mov(ARG1d, x86::ptr(ARG2, i * sizeof(Eterm), sizeof(Eterm)));
+#else
+            a.mov(ARG1, x86::ptr(ARG2, i * sizeof(Eterm), sizeof(Eterm)));
+#endif
+            store_raw_xreg(ARG1, i);
         }
 
         /* Find the correct MFA from the BIF's function address. */
@@ -271,8 +275,11 @@ x86::Mem BeamGlobalAssembler::emit_i_length_common(Label fail, int state_size) {
 
     /* getXRef(Live) */
     trap_state = getXRef(0);
+#if HALFWORD_HEAP
+    trap_state.set_index(ARG2, 2);
+#else
     trap_state.set_index(ARG2, 3);
-
+#endif
     emit_enter_frame();
 
     /* Save arguments for error/trapping path. */
@@ -298,7 +305,7 @@ x86::Mem BeamGlobalAssembler::emit_i_length_common(Label fail, int state_size) {
         a.mov(ARG2, TMP_MEM1q);
         a.mov(ARG3, TMP_MEM2q);
 
-        a.cmp(x86::qword_ptr(c_p, offsetof(Process, freason)), imm(TRAP));
+        a.cmp(PROC_FIELD_REF(freason), imm(TRAP));
         a.jne(fail);
 
         /* The trap state is stored in the registers above the current live
@@ -308,8 +315,8 @@ x86::Mem BeamGlobalAssembler::emit_i_length_common(Label fail, int state_size) {
         /* We'll find our way back through the entry address (ARG3). */
         a.add(x86::rsp, imm(sizeof(UWord)));
 
-        a.mov(x86::qword_ptr(c_p, offsetof(Process, current)), imm(0));
-        a.mov(x86::byte_ptr(c_p, offsetof(Process, arity)), ARG2.r8());
+        a.mov(PROC_FIELD_REF(current), imm(0));
+        a.mov(PROC_FIELD_REF(arity), ARG2.r8());
         a.jmp(labels[context_switch_simplified]);
     }
 
@@ -332,8 +339,12 @@ void BeamGlobalAssembler::emit_i_length_body_shared() {
 
         /* Move the original argument to x0. It's stored in the third word of
          * the trap state. */
+#if HALFWORD_HEAP
+        a.mov(ARG1d, trap_state.clone_adjusted(2 * sizeof(Eterm)));
+#else
         a.mov(ARG1, trap_state.clone_adjusted(2 * sizeof(Eterm)));
-        a.mov(getXRef(0), ARG1);
+#endif
+        store_raw_xreg(ARG1, 0);
 
         a.mov(ARG4, imm(&bif_mfa));
         a.jmp(labels[raise_exception]);
@@ -738,11 +749,11 @@ void BeamModuleAssembler::emit_nif_start() {
 }
 
 void BeamGlobalAssembler::emit_bif_nif_epilogue(void) {
-    Label check_trap = a.new_label(), trap = a.new_label(),
-          error = a.new_label();
 #if HALFWORD_HEAP
     a.ud2(); // FIXME.
 #else
+    Label check_trap = a.new_label(), trap = a.new_label(),
+          error = a.new_label();
 #    ifdef ERTS_MSACC_EXTENDED_STATES
     {
         Label skip_msacc = a.new_label();

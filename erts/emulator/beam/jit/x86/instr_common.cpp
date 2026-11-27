@@ -513,7 +513,7 @@ void BeamModuleAssembler::emit_i_get_tuple_element(const ArgSource &Src,
 
     preserve_cache(
             [&]() {
-                a.mov(tmp_reg, emit_boxed_val(ARG2, Element.get()));
+                a.mov(tmp_reg, emit_boxed_val(ARG2, Element.get(), sizeof(Eterm)));
             },
             tmp_reg);
     mov_arg(Dst, tmp_reg);
@@ -634,7 +634,7 @@ void BeamModuleAssembler::emit_init_yregs(const ArgWord &Size,
          */
 
         if (slots == 1) {
-            a.mov(getYRef(first_y), x86::rax);
+            a.mov(getYRef(first_y), rsize(x86::rax, sizeof(Eterm)));
         } else {
             /*
              * There are at least two consecutive y registers to be initialized.
@@ -899,8 +899,13 @@ void BeamModuleAssembler::emit_append_cons(const ArgWord &Index,
     mov_arg(x86::ptr(HTOP, offset, sizeof(Eterm)), Hd);
     preserve_cache(
             [&]() {
+#if HALFWORD_HEAP
+                a.mov(x86::ptr(HTOP, offset + sizeof(Eterm), sizeof(Eterm)),
+                      ARG2d);
+#else
                 a.mov(x86::ptr(HTOP, offset + sizeof(Eterm), sizeof(Eterm)),
                       ARG2);
+#endif
                 a.lea(ARG2,
                       x86::ptr(HTOP, offset + TAG_PRIMARY_LIST, sizeof(Eterm)));
                 emit_compress_pointer(ARG2);
@@ -1108,9 +1113,13 @@ void BeamModuleAssembler::emit_update_any_record(
                         next_index - copy_index,
                         ARG1);
 
+#if HALFWORD_HEAP
+        a.ud2();                // FIXME
+#else
         mov_arg(x86::qword_ptr(HTOP, next_index * sizeof(Eterm)),
                 next_value,
                 ARG1);
+#endif
         copy_index = next_index + 1;
     }
 
@@ -1931,7 +1940,11 @@ void BeamGlobalAssembler::emit_is_eq_exact_list_shared() {
     (void)emit_ptr_val(ARG2, ARG2);
     emit_load_CAR(RET, ARG1);
     emit_load_CDR(ARG1, ARG1);
-    emit_cmp_CAR(ARG2, RET, TMP1);
+#if HALFWORD_HEAP
+    a.ud2(); // FIXME.
+#else
+    a.cmp(getCARRef(ARG2), RET);
+#endif
     a.short_().jne(done);
 
     emit_load_CDR(ARG2, ARG2);
@@ -3349,9 +3362,9 @@ void BeamModuleAssembler::emit_try_end_deallocate(const ArgWord &Deallocate) {
 void BeamModuleAssembler::emit_try_case(const ArgYRegister &CatchTag) {
     /* The try_tag in the Y slot in the stack frame has already been
      * cleared. */
-    a.dec(x86::qword_ptr(c_p, offsetof(Process, catches)));
-    a.mov(RET, getXRef(3));
-    a.mov(getXRef(0), RET);
+    a.dec(PROC_FIELD_REF(catches));
+    load_raw_xreg(RET, 3);
+    store_raw_xreg(RET, 0);
 
 #ifdef DEBUG
     Label fvalue_ok = a.new_label(), assertion_failed = a.new_label();
@@ -3376,8 +3389,13 @@ void BeamModuleAssembler::emit_try_case_end(const ArgSource &Src) {
 
 void BeamGlobalAssembler::emit_raise_shared() {
     /* This is an error, attach a stacktrace to the reason. */
+#if HALFWORD_HEAP
+    a.mov(PROC_FIELD_REF(fvalue), ARG3d);
+    a.mov(PROC_FIELD_REF(ftrace), ARG2d);
+#else
     a.mov(PROC_FIELD_REF(fvalue), ARG3);
     a.mov(PROC_FIELD_REF(ftrace), ARG2);
+#endif
 
     emit_enter_runtime();
 
@@ -3412,11 +3430,7 @@ void BeamModuleAssembler::emit_build_stacktrace() {
 
     emit_leave_runtime<Update::eHeapAlloc>();
 
-#if HALFWORD_HEAP
-    a.mov(getXRef(0), RETd);
-#else
-    a.mov(getXRef(0), RET);
-#endif
+    mov_arg(ArgXRegister(0), RET);
 }
 
 void BeamModuleAssembler::emit_raw_raise() {

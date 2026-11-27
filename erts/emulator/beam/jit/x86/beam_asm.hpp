@@ -59,6 +59,27 @@ extern "C"
 
 using namespace asmjit;
 
+/* Returns `reg` cast to the given width in bytes. Only 1, 2, 4, and 8 are
+ * allowed; anything else (including 0, meaning no size set on an `x86::Mem`)
+ * is a bug in the caller.
+ *
+ * Example: a.mov(rsize(ARG1, mem.size()), mem); */
+static inline x86::Gp rsize(const x86::Gp &reg, uint32_t size_in_bytes) {
+    switch (size_in_bytes) {
+    case 1:
+        return reg.r8();
+    case 2:
+        return reg.r16();
+    case 4:
+        return reg.r32();
+    case 8:
+        return reg.r64();
+    default:
+        ASSERT(!"invalid register size");
+        ERTS_UNREACHABLE;
+    }
+}
+
 /* The ERTS_JIT_ABI_XYZ macro lets us simulate a different calling convention
  * than the one we are running on, which is useful for debugging
  * Windows-specific JIT problems where we lack `rr`.
@@ -299,6 +320,36 @@ protected:
         return x86::Mem(E, index * sizeof(Eterm), size);
 #else
         return x86::Mem(E, (index + CP_SIZE) * sizeof(Eterm), size);
+#endif
+    }
+
+    constexpr x86::Mem getCARRef(x86::Gp Src,
+                                 size_t size = sizeof(UWord)) const {
+        return x86::Mem(Src, -TAG_PRIMARY_LIST, size);
+    }
+
+    constexpr x86::Mem getCDRRef(x86::Gp Src,
+                                 size_t size = sizeof(UWord)) const {
+        return x86::Mem(Src, -TAG_PRIMARY_LIST + sizeof(Eterm), size);
+    }
+
+    /* Load the raw (uncached) X register into Dst of the proper
+     * size. */
+    void load_raw_xreg(const x86::Gp Dst, int index) {
+#if HALFWORD_HEAP
+        a.mov(Dst.r32(), getXRef(index));
+#else
+        a.mov(Dst, getXRef(index));
+#endif
+    }
+
+    /* Store Src of the proper size into the raw (uncached) X
+     * register. */
+    void store_raw_xreg(const x86::Gp Src, int index) {
+#if HALFWORD_HEAP
+        a.mov(getXRef(index), Src.r32());
+#else
+        a.mov(getXRef(index), Src);
 #endif
     }
 
@@ -1806,10 +1857,9 @@ protected:
                 Bitwise::fits_signed<32>((Sint)val.as<ArgImmed>().get())) {
                 comment("simplified compare of BEAM register");
                 preserve_cache([&]() {
-                    a.cmp(reg, imm(val.as<ArgImmed>().get()));
+                    a.cmp(reg, imm((Sint)val.as<ArgImmed>().get()));
                 });
             } else if (reg != spill) {
-                comment("simplified compare of BEAM register");
                 mov_arg(spill, val);
                 cmp_preserve_cache(reg, spill);
             } else {
@@ -1822,7 +1872,7 @@ protected:
             if (val.isImmed() &&
                 Bitwise::fits_signed<32>((Sint)val.as<ArgImmed>().get())) {
                 preserve_cache([&]() {
-                    a.cmp(mem, imm(val.as<ArgImmed>().get()));
+                    a.cmp(mem, imm((Sint)val.as<ArgImmed>().get()));
                 });
             } else {
                 mov_arg(spill, val);
@@ -1835,7 +1885,7 @@ protected:
         if (val.isImmed() &&
             Bitwise::fits_signed<32>((Sint)val.as<ArgImmed>().get())) {
             preserve_cache([&]() {
-                a.cmp(gp, imm(val.as<ArgImmed>().get()));
+                a.cmp(gp, imm((Sint)val.as<ArgImmed>().get()));
             });
         } else {
             mov_arg(spill, val);
@@ -1954,7 +2004,11 @@ protected:
                 preserve_cache(
                         [&]() {
                             a.mov(spill, imm(val));
+#if HALFWORD_HEAP
+                            a.mov(to, spill.r32());
+#else
                             a.mov(to, spill);
+#endif
                         },
                         to,
                         spill);
@@ -1965,14 +2019,18 @@ protected:
             if (Bitwise::fits_signed<32>((Sint)val)) {
                 preserve_cache(
                         [&]() {
-                            a.mov(to, imm(val));
+                            a.mov(to, imm((Sint)val));
                         },
                         to);
             } else {
                 preserve_cache(
                         [&]() {
                             a.mov(spill, imm(val));
+#if HALFWORD_HEAP
+                            a.mov(to, spill.r32());
+#else
                             a.mov(to, spill);
+#endif
                         },
                         to,
                         spill);
