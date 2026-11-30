@@ -634,11 +634,7 @@ void BeamModuleAssembler::emit_init_yregs(const ArgWord &Size,
          */
 
         if (slots == 1) {
-#if HALFWORD_HEAP
-            a.mov(getYRef(first_y), x86::eax);
-#else
-            a.mov(getYRef(first_y), x86::rax);
-#endif
+            a.mov(getYRef(first_y), rsize(x86::rax, sizeof(Eterm)));
         } else {
             /*
              * There are at least two consecutive y registers to be initialized.

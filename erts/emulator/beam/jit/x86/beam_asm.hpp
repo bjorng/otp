@@ -59,6 +59,27 @@ extern "C"
 
 using namespace asmjit;
 
+/* Returns `reg` cast to the given width in bytes. Only 1, 2, 4, and 8 are
+ * allowed; anything else (including 0, meaning no size set on an `x86::Mem`)
+ * is a bug in the caller.
+ *
+ * Example: a.mov(rsize(ARG1, mem.size()), mem); */
+static inline x86::Gp rsize(const x86::Gp &reg, uint32_t size_in_bytes) {
+    switch (size_in_bytes) {
+    case 1:
+        return reg.r8();
+    case 2:
+        return reg.r16();
+    case 4:
+        return reg.r32();
+    case 8:
+        return reg.r64();
+    default:
+        ASSERT(!"invalid register size");
+        ERTS_UNREACHABLE;
+    }
+}
+
 /* The ERTS_JIT_ABI_XYZ macro lets us simulate a different calling convention
  * than the one we are running on, which is useful for debugging
  * Windows-specific JIT problems where we lack `rr`.
