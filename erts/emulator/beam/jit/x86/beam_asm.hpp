@@ -323,6 +323,16 @@ protected:
 #endif
     }
 
+    constexpr x86::Mem getCARRef(x86::Gp Src,
+                                 size_t size = sizeof(UWord)) const {
+        return x86::Mem(Src, -TAG_PRIMARY_LIST, size);
+    }
+
+    constexpr x86::Mem getCDRRef(x86::Gp Src,
+                                 size_t size = sizeof(UWord)) const {
+        return x86::Mem(Src, -TAG_PRIMARY_LIST + sizeof(Eterm), size);
+    }
+
     /* Load the raw (uncached) X register into Dst of the proper
      * size. */
     void load_raw_xreg(const x86::Gp Dst, int index) {
