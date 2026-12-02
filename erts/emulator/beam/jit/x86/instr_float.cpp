@@ -87,7 +87,7 @@ void BeamModuleAssembler::emit_fload(const ArgSource &Src,
 
     x86::Gp boxed_ptr = emit_ptr_val(ARG1, ARG1);
 
-    vmovsd(x86::xmm0, emit_boxed_val(boxed_ptr, RET, 0, sizeof(Eterm)));
+    vmovsd(x86::xmm0, emit_boxed_val(boxed_ptr, RET, sizeof(Eterm), sizeof(UWord)));
     vmovsd(getArgRef(Dst, sizeof(UWord)), x86::xmm0);
 }
 
