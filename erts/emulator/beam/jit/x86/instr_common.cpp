@@ -482,6 +482,7 @@ void BeamModuleAssembler::emit_tuple_assertion(const ArgSource &Src,
     Label ok = a.new_label(), fatal = a.new_label();
     ASSERT(tuple_reg != RET);
     mov_arg(RET, Src);
+    emit_expand_pointer(RET);
     emit_is_boxed(fatal, RET, dShort);
     (void)emit_ptr_val(RET, RET);
     a.cmp(RET, tuple_reg);
