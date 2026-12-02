@@ -188,11 +188,14 @@ void BeamModuleAssembler::emit_i_lambda_trampoline(const ArgLambda &Lambda,
     emit_ptr_val(ARG4, ARG4);
 
     ASSERT(num_free > 0);
-    emit_copy_words(emit_boxed_val(ARG4, offsetof(ErlFunThing, env)),
+
+    emit_copy_words(emit_boxed_val(ARG4,
+                                   TMP1,
+                                   offsetof(ErlFunThing, env),
+                                   sizeof(Eterm)),
                     getXRef(effective_arity),
                     num_free,
                     RET);
-
     a.jmp(resolve_beam_label(Lbl));
 }
 
@@ -208,7 +211,7 @@ void BeamModuleAssembler::emit_i_make_fun3(const ArgLambda &Lambda,
 
     comment("Create fun thing");
     preserve_cache([&]() {
-        a.mov(x86::qword_ptr(HTOP, offsetof(ErlFunThing, thing_word)),
+        a.mov(x86::ptr(HTOP, offsetof(ErlFunThing, thing_word), sizeof(Eterm)),
               imm(MAKE_FUN_HEADER(Arity.get(), NumFree.get(), 0)));
         a.mov(x86::qword_ptr(HTOP, offsetof(ErlFunThing, entry.fun)), RET);
     });
@@ -219,6 +222,18 @@ void BeamModuleAssembler::emit_i_make_fun3(const ArgLambda &Lambda,
 
         switch (ArgVal::memory_relation(env[i], next)) {
         case ArgVal::Relation::consecutive: {
+#if HALFWORD_HEAP
+            x86::Mem src_ptr = getArgRef(env[i].as<ArgRegister>(), sizeof(Eterm[2]));
+            x86::Mem dst_ptr = x86::ptr(HTOP,
+                                        offsetof(ErlFunThing, env) +
+                                        i * sizeof(Eterm), sizeof(Eterm[2]));
+            comment("(moving two items)");
+            preserve_cache([&]() {
+                a.mov(RET, src_ptr);
+                a.mov(dst_ptr, RET);
+            });
+            i++;
+#else
             x86::Mem src_ptr = getArgRef(env[i].as<ArgRegister>(), 16);
             x86::Mem dst_ptr = x86::xmmword_ptr(HTOP,
                                                 offsetof(ErlFunThing, env) +
@@ -229,9 +244,13 @@ void BeamModuleAssembler::emit_i_make_fun3(const ArgLambda &Lambda,
                 vmovups(dst_ptr, x86::xmm0);
             });
             i++;
+#endif
             break;
         }
         case ArgVal::Relation::reverse_consecutive: {
+#if HALFWORD_HEAP
+            goto fallback;
+#else
             if (!hasCpuFeature(CpuFeatures::X86::kAVX)) {
                 goto fallback;
             }
@@ -245,13 +264,14 @@ void BeamModuleAssembler::emit_i_make_fun3(const ArgLambda &Lambda,
                 a.vmovups(dst_ptr, x86::xmm0);
             });
             i++;
+#endif
             break;
         }
         case ArgVal::Relation::none:
         fallback:
-            mov_arg(x86::qword_ptr(HTOP,
-                                   offsetof(ErlFunThing, env) +
-                                           i * sizeof(Eterm)),
+            mov_arg(x86::ptr(HTOP,
+                             offsetof(ErlFunThing, env) + i * sizeof(Eterm),
+                             sizeof(Eterm)),
                     env[i]);
             break;
         }
@@ -261,6 +281,7 @@ void BeamModuleAssembler::emit_i_make_fun3(const ArgLambda &Lambda,
     preserve_cache(
             [&]() {
                 a.lea(RET, x86::qword_ptr(HTOP, TAG_PRIMARY_BOXED));
+                emit_compress_pointer(RET);
                 a.add(HTOP, imm((ERL_FUN_SIZE + env.size()) * sizeof(Eterm)));
             },
             RET,
@@ -288,7 +309,6 @@ void BeamGlobalAssembler::emit_apply_fun_shared() {
 
         auto x_register = getXRef(0);
 
-        comment("blurf");
         ASSERT(x_register.shift() == 0);
         x_register.set_index(ARG3);
         switch (sizeof(Eterm)) {
@@ -303,6 +323,9 @@ void BeamGlobalAssembler::emit_apply_fun_shared() {
         }
 
         a.mov(ARG1, ARG5);
+#if HALFWORD_HEAP
+            a.mov(TMP1, HALFWORD_START_ADDR);
+#endif
         a.bind(unpack_next);
         {
             a.cmp(ARG1d, imm(NIL));
@@ -312,13 +335,15 @@ void BeamGlobalAssembler::emit_apply_fun_shared() {
             a.short_().jne(malformed_list);
 
             emit_ptr_val(ARG1, ARG1);
-            emit_load_CAR(RET, ARG1);
-            emit_load_CDR(ARG1, ARG1);
 #if HALFWORD_HEAP
-            a.mov(x_register, RETd);
+            a.mov(RET, x86::ptr(ARG1, TMP1, 0, -TAG_PRIMARY_LIST, sizeof(Eterm[2])));
+            a.mov(ARG1, RET);
+            a.shr(ARG1, 32);
 #else
-            a.mov(x_register, RET);
+            a.mov(RET, getCARRef(ARG1));
+            a.mov(ARG1, getCDRRef(ARG1));
 #endif
+            a.mov(x_register, rsize(RET, sizeof(Eterm)));
 
             a.inc(ARG3);
 
@@ -355,7 +380,6 @@ void BeamGlobalAssembler::emit_apply_fun_shared() {
     }
 
     a.bind(finished);
-
     /* Make the lower 16 bits of ARG3 equal those of the header word of all
      * funs with the same arity. */
     a.shl(ARG3, imm(FUN_HEADER_ARITY_OFFS));
@@ -423,11 +447,15 @@ x86::Gp BeamModuleAssembler::emit_call_fun(bool skip_box_test,
     } else {
         ERTS_CT_ASSERT(FUN_HEADER_ARITY_OFFS == 8);
         ERTS_CT_ASSERT(FUN_HEADER_ENV_SIZE_OFFS == 16);
-        a.cmp(emit_boxed_val(fun_thing, 0, sizeof(Uint16)), ARG3.r16());
+        a.cmp(emit_boxed_val(fun_thing, TMP1, 0, sizeof(Uint16)), ARG3.r16());
         a.short_().jne(next);
     }
 
-    a.mov(RET, emit_boxed_val(fun_thing, offsetof(ErlFunThing, entry)));
+    a.mov(RET,
+          emit_boxed_val(fun_thing,
+                         ARG1,
+                         offsetof(ErlFunThing, entry),
+                         sizeof(UWord)));
     a.mov(ARG1, emit_setup_dispatchable_call(RET));
 
     a.bind(next);
@@ -474,7 +502,6 @@ void BeamModuleAssembler::emit_i_call_fun2_last(const ArgVal &Tag,
         auto target =
                 emit_call_fun(always_one_of<BeamTypeId::AlwaysBoxed>(Func),
                               Tag.as<ArgImmed>().get() == am_safe);
-
         emit_deallocate(Deallocate);
         emit_leave_frame();
 

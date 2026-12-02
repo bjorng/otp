@@ -734,9 +734,11 @@ protected:
             return getYRef(arg.as<ArgYRegister>().get(), size);
         }
 
-#if HALFWORD_HEAP
-        ERTS_ASSERT(0);
-#endif
+        return getFRef(arg.as<ArgFRegister>().get(), size);
+    }
+
+    constexpr x86::Mem getFloatArgRef(const ArgRegister &arg,
+                                      size_t size = sizeof(UWord)) const {
         return getFRef(arg.as<ArgFRegister>().get(), size);
     }
 
@@ -1232,7 +1234,10 @@ protected:
                          x86::Mem to,
                          Sint32 count,
                          x86::Gp spill) {
-        ASSERT(!from.has_index() && !to.has_index());
+#if !HALFWORD_HEAP
+        ASSERT(!from.has_index());
+#endif
+        ASSERT(!to.has_index());
         ASSERT(count >= 0 && count < (ERTS_SINT32_MAX / (Sint32)sizeof(UWord)));
         ASSERT(from.offset() < ERTS_SINT32_MAX - count * (Sint32)sizeof(UWord));
         ASSERT(to.offset() < ERTS_SINT32_MAX - count * (Sint32)sizeof(UWord));
@@ -1242,29 +1247,36 @@ protected:
         from.set_size(0);
         to.set_size(0);
 
-        using vectors = std::initializer_list<std::tuple<x86::Vec,
-                                                         Sint32,
-                                                         x86::Inst::Id,
-                                                         CpuFeatures::X86::Id>>;
+#if HALFWORD_HEAP
+        const Sint scale = 2;
+#else
+        const Sint scale = 1;
+#endif
+        using vectors = std::initializer_list<
+                std::tuple<Reg, Sint32, x86::Inst::Id, CpuFeatures::X86::Id>>;
         for (const auto &spec : vectors{{x86::zmm0,
-                                         8,
+                                         scale * 8,
                                          x86::Inst::kIdVmovups,
                                          CpuFeatures::X86::kAVX512_VL},
                                         {x86::zmm0,
-                                         8,
+                                         scale * 8,
                                          x86::Inst::kIdVmovups,
                                          CpuFeatures::X86::kAVX512_F},
                                         {x86::ymm0,
-                                         4,
+                                         scale * 4,
                                          x86::Inst::kIdVmovups,
                                          CpuFeatures::X86::kAVX},
                                         {x86::xmm0,
-                                         2,
+                                         scale * 2,
                                          x86::Inst::kIdVmovups,
                                          CpuFeatures::X86::kAVX},
                                         {x86::xmm0,
-                                         2,
+                                         scale * 2,
                                          x86::Inst::kIdMovups,
+                                         CpuFeatures::X86::kSSE},
+                                        {spill,
+                                         scale * 1,
+                                         x86::Inst::kIdMov,
                                          CpuFeatures::X86::kSSE}}) {
             const auto &[vector_reg, vector_size, vector_inst, feature] = spec;
 
@@ -1279,8 +1291,8 @@ protected:
                     a.emit(vector_inst, vector_reg, from);
                     a.emit(vector_inst, to, vector_reg);
 
-                    from.add_offset(sizeof(UWord) * vector_size);
-                    to.add_offset(sizeof(UWord) * vector_size);
+                    from.add_offset(sizeof(Eterm) * vector_size);
+                    to.add_offset(sizeof(Eterm) * vector_size);
                     count -= vector_size;
                 }
             } else {
@@ -1301,7 +1313,7 @@ protected:
                     a.emit(vector_inst, vector_reg, from);
                     a.emit(vector_inst, to, vector_reg);
 
-                    a.add(spill, imm(vector_size * sizeof(UWord)));
+                    a.add(spill, imm(vector_size * sizeof(Eterm)));
                     a.short_().jne(copy_next);
                 }
 
@@ -1313,8 +1325,12 @@ protected:
         }
 
         if (count == 1) {
-            a.mov(spill, from);
-            a.mov(to, spill);
+            size_t size = sizeof(Eterm);
+            x86::Gp tmp = rsize(spill, size);
+            from.set_size(size);
+            to.set_size(size);
+            a.mov(tmp, from);
+            a.mov(to, tmp);
 
             count -= 1;
         }

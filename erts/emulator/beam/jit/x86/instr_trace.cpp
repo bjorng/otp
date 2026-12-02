@@ -236,13 +236,13 @@ void BeamModuleAssembler::emit_i_call_trace_return() {
 
 void BeamModuleAssembler::emit_i_return_to_trace() {
 #if HALFWORD_HEAP
-    a.ud2();                    // FIXME
+    a.ud2(); // FIXME
 #else
     UWord frame_size = BEAM_RETURN_TO_TRACE_FRAME_SZ;
 
-#if !defined(NATIVE_ERLANG_STACK)
+#    if !defined(NATIVE_ERLANG_STACK)
     frame_size += CP_SIZE;
-#endif
+#    endif
 
     a.mov(ARG2, getYRef(0)); /* session_id */
     a.lea(ARG3, x86::qword_ptr(E, frame_size * sizeof(Eterm)));

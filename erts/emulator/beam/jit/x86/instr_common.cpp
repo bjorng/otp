@@ -482,6 +482,7 @@ void BeamModuleAssembler::emit_tuple_assertion(const ArgSource &Src,
     Label ok = a.new_label(), fatal = a.new_label();
     ASSERT(tuple_reg != RET);
     mov_arg(RET, Src);
+    emit_expand_pointer(RET);
     emit_is_boxed(fatal, RET, dShort);
     (void)emit_ptr_val(RET, RET);
     a.cmp(RET, tuple_reg);
@@ -513,7 +514,8 @@ void BeamModuleAssembler::emit_i_get_tuple_element(const ArgSource &Src,
 
     preserve_cache(
             [&]() {
-                a.mov(tmp_reg, emit_boxed_val(ARG2, Element.get(), sizeof(Eterm)));
+                a.mov(tmp_reg,
+                      emit_boxed_val(ARG2, Element.get(), sizeof(Eterm)));
             },
             tmp_reg);
     mov_arg(Dst, tmp_reg);
@@ -1114,7 +1116,7 @@ void BeamModuleAssembler::emit_update_any_record(
                         ARG1);
 
 #if HALFWORD_HEAP
-        a.ud2();                // FIXME
+        a.ud2(); // FIXME
 #else
         mov_arg(x86::qword_ptr(HTOP, next_index * sizeof(Eterm)),
                 next_value,
@@ -1985,6 +1987,8 @@ void BeamGlobalAssembler::emit_is_eq_exact_shallow_boxed_shared() {
     a.or_(RETd, ARG2d);
     emit_is_boxed(not_equal, RET);
 
+    emit_expand_pointer(ARG1);
+    emit_expand_pointer(ARG2);
     a.and_(ARG1, imm(~TAG_PTR_MASK__));
     a.and_(ARG2, imm(~TAG_PTR_MASK__));
 
@@ -2077,8 +2081,6 @@ void BeamModuleAssembler::emit_is_eq_exact(const ArgLabel &Fail,
             comment("optimized equality test with %T", literal);
             mov_arg(ARG2, Y);
             mov_arg(ARG1, X);
-            emit_expand_pointer(ARG2);
-            emit_expand_pointer(ARG1);
             safe_fragment_call(ga->get_is_eq_exact_shallow_boxed_shared());
             a.jne(resolve_beam_label(Fail));
 
