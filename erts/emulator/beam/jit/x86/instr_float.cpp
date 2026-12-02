@@ -244,6 +244,6 @@ void BeamModuleAssembler::emit_i_fnegate(const ArgFRegister &Src,
         a.btc(RET, imm(63));
         mov_arg(Dst, RET);
     } else {
-        a.btc(getArgRef(Dst), 63);
+        a.btc(getFloatArgRef(Dst), 63);
     }
 }

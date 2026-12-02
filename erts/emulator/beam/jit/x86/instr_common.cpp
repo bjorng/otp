@@ -1986,6 +1986,8 @@ void BeamGlobalAssembler::emit_is_eq_exact_shallow_boxed_shared() {
     a.or_(RETd, ARG2d);
     emit_is_boxed(not_equal, RET);
 
+    emit_expand_pointer(ARG1);
+    emit_expand_pointer(ARG2);
     a.and_(ARG1, imm(~TAG_PTR_MASK__));
     a.and_(ARG2, imm(~TAG_PTR_MASK__));
 
@@ -2078,8 +2080,6 @@ void BeamModuleAssembler::emit_is_eq_exact(const ArgLabel &Fail,
             comment("optimized equality test with %T", literal);
             mov_arg(ARG2, Y);
             mov_arg(ARG1, X);
-            emit_expand_pointer(ARG2);
-            emit_expand_pointer(ARG1);
             safe_fragment_call(ga->get_is_eq_exact_shallow_boxed_shared());
             a.jne(resolve_beam_label(Fail));
 
