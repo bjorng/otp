@@ -734,9 +734,11 @@ protected:
             return getYRef(arg.as<ArgYRegister>().get(), size);
         }
 
-#if HALFWORD_HEAP
-        ERTS_ASSERT(0);
-#endif
+        return getFRef(arg.as<ArgFRegister>().get(), size);
+    }
+
+    constexpr x86::Mem getFloatArgRef(const ArgRegister &arg,
+                                      size_t size = sizeof(UWord)) const {
         return getFRef(arg.as<ArgFRegister>().get(), size);
     }
 

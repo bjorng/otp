@@ -68,8 +68,8 @@ void BeamModuleAssembler::emit_float_instr(uint32_t instIdSSE,
                                            const ArgFRegister &LHS,
                                            const ArgFRegister &RHS,
                                            const ArgFRegister &Dst) {
-    vmovsd(x86::xmm0, getArgRef(LHS));
-    vmovsd(x86::xmm1, getArgRef(RHS));
+    vmovsd(x86::xmm0, getArgRef(LHS, sizeof(UWord)));
+    vmovsd(x86::xmm1, getArgRef(RHS, sizeof(UWord)));
 
     if (hasCpuFeature(CpuFeatures::X86::kAVX)) {
         a.emit(instIdAVX, x86::xmm0, x86::xmm0, x86::xmm1);
@@ -77,7 +77,7 @@ void BeamModuleAssembler::emit_float_instr(uint32_t instIdSSE,
         a.emit(instIdSSE, x86::xmm0, x86::xmm1);
     }
     safe_fragment_call(ga->get_check_float_error());
-    vmovsd(getArgRef(Dst), x86::xmm0);
+    vmovsd(getArgRef(Dst, sizeof(UWord)), x86::xmm0);
 }
 
 void BeamModuleAssembler::emit_fload(const ArgSource &Src,
@@ -87,19 +87,20 @@ void BeamModuleAssembler::emit_fload(const ArgSource &Src,
 
     x86::Gp boxed_ptr = emit_ptr_val(ARG1, ARG1);
 
-    vmovsd(x86::xmm0, emit_boxed_val(boxed_ptr, sizeof(Eterm)));
-    vmovsd(getArgRef(Dst), x86::xmm0);
+    vmovsd(x86::xmm0, emit_boxed_val(boxed_ptr, RET, 0, sizeof(Eterm)));
+    vmovsd(getArgRef(Dst, sizeof(UWord)), x86::xmm0);
 }
 
 void BeamModuleAssembler::emit_fstore(const ArgFRegister &Src,
                                       const ArgRegister &Dst) {
-    vmovsd(x86::xmm0, getArgRef(Src));
+    vmovsd(x86::xmm0, getFloatArgRef(Src));
 
     /* {thing_word,double} */
-    a.mov(x86::qword_ptr(HTOP), imm(HEADER_FLONUM));
+    a.mov(x86::ptr(HTOP, 0, sizeof(Eterm)), imm(HEADER_FLONUM));
     vmovsd(x86::qword_ptr(HTOP, sizeof(Eterm)), x86::xmm0);
 
-    a.lea(ARG1, x86::qword_ptr(HTOP, make_float(0)));
+    a.lea(ARG1, x86::ptr(HTOP, TAG_PRIMARY_BOXED, sizeof(Eterm)));
+    emit_compress_pointer(ARG1);
     mov_arg(Dst, ARG1);
 
     preserve_cache(
