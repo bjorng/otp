@@ -1556,7 +1556,7 @@ static inline unsigned clz_digit_local(ErtsDigit d)
 # if (ERTS_SIZEOF_ETERM == SIZEOF_INT)
     return __builtin_clz((unsigned int)d);
 # elif (ERTS_SIZEOF_ETERM == SIZEOF_LONG)
-    return __builtin_clzl((unsigned int)d);
+    return __builtin_clzl((unsigned long)d);
 # elif (ERTS_SIZEOF_ETERM == SIZEOF_LONG_LONG)
     return __builtin_clzll((unsigned long long)d);
 # else
