@@ -112,8 +112,8 @@ void BeamGlobalAssembler::emit_handle_call_fun_error() {
         emit_leave_runtime<Update::eHeapAlloc>();
 
         a.mov(ARG1, TMP_MEM1q);
-        a.mov(getXRef(0), ARG1);
-        a.mov(getXRef(1), RET);
+        a.mov(getXRef(0), rsize(ARG1, sizeof(Eterm)));
+        a.mov(getXRef(1), rsize(RET, sizeof(Eterm)));
 
         /* Create the {Fun, Args} tuple. */
         {
@@ -129,20 +129,23 @@ void BeamGlobalAssembler::emit_handle_call_fun_error() {
             }
             a.bind(after_gc);
 
-            a.mov(ARG1, getXRef(0));
-            a.mov(ARG2, getXRef(1));
+            a.mov(rsize(ARG1, sizeof(Eterm)), getXRef(0));
+            a.mov(rsize(ARG2, sizeof(Eterm)), getXRef(1));
 
-            a.mov(x86::qword_ptr(HTOP), imm(make_arityval(2)));
-            a.mov(x86::qword_ptr(HTOP, sizeof(Eterm[1])), ARG1);
-            a.mov(x86::qword_ptr(HTOP, sizeof(Eterm[2])), ARG2);
+            a.mov(x86::ptr(HTOP, 0, sizeof(Eterm)), imm(make_arityval(2)));
+            a.mov(x86::ptr(HTOP, sizeof(Eterm[1]), sizeof(Eterm)),
+                  rsize(ARG1, sizeof(Eterm)));
+            a.mov(x86::ptr(HTOP, sizeof(Eterm[2]), sizeof(Eterm)),
+                  rsize(ARG2, sizeof(Eterm)));
 
             a.lea(ARG1, x86::qword_ptr(HTOP, TAG_PRIMARY_BOXED));
+            emit_compress_pointer(ARG1);
             a.add(HTOP, imm(sizeof(Eterm[3])));
         }
 
-        a.mov(x86::qword_ptr(c_p, offsetof(Process, freason)),
-              imm(EXC_BADARITY));
-        a.mov(x86::qword_ptr(c_p, offsetof(Process, fvalue)), ARG1);
+        x86::Mem fvalue_ref = PROC_FIELD_REF(fvalue);
+        a.mov(PROC_FIELD_REF(freason), imm(EXC_BADARITY));
+        a.mov(fvalue_ref, rsize(ARG1, fvalue_ref.size()));
 
         /* The `raise_exception` fragment expects that the PC is on the
          * stack. */
@@ -220,10 +223,12 @@ void BeamModuleAssembler::emit_i_make_fun3(const ArgLambda &Lambda,
         switch (ArgVal::memory_relation(env[i], next)) {
         case ArgVal::Relation::consecutive: {
 #if HALFWORD_HEAP
-            x86::Mem src_ptr = getArgRef(env[i].as<ArgRegister>(), sizeof(Eterm[2]));
-            x86::Mem dst_ptr = x86::ptr(HTOP,
-                                        offsetof(ErlFunThing, env) +
-                                        i * sizeof(Eterm), sizeof(Eterm[2]));
+            x86::Mem src_ptr =
+                    getArgRef(env[i].as<ArgRegister>(), sizeof(Eterm[2]));
+            x86::Mem dst_ptr =
+                    x86::ptr(HTOP,
+                             offsetof(ErlFunThing, env) + i * sizeof(Eterm),
+                             sizeof(Eterm[2]));
             comment("(moving two items)");
             preserve_cache([&]() {
                 a.mov(RET, src_ptr);
@@ -321,7 +326,7 @@ void BeamGlobalAssembler::emit_apply_fun_shared() {
 
         a.mov(ARG1, ARG5);
 #if HALFWORD_HEAP
-            a.mov(TMP1, HALFWORD_START_ADDR);
+        a.mov(TMP1, HALFWORD_START_ADDR);
 #endif
         a.bind(unpack_next);
         {
@@ -333,7 +338,8 @@ void BeamGlobalAssembler::emit_apply_fun_shared() {
 
             emit_ptr_val(ARG1, ARG1);
 #if HALFWORD_HEAP
-            a.mov(RET, x86::ptr(ARG1, TMP1, 0, -TAG_PRIMARY_LIST, sizeof(Eterm[2])));
+            a.mov(RET,
+                  x86::ptr(ARG1, TMP1, 0, -TAG_PRIMARY_LIST, sizeof(Eterm[2])));
             a.mov(ARG1, RET);
             a.shr(ARG1, 32);
 #else
