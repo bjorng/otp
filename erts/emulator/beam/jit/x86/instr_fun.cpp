@@ -71,9 +71,6 @@ void BeamGlobalAssembler::emit_unloaded_fun() {
  * ARG4 = fun thing
  * ARG5 = current PC */
 void BeamGlobalAssembler::emit_handle_call_fun_error() {
-#if HALFWORD_HEAP
-    a.ud2(); // FIXME
-#else
     Label bad_arity = a.new_label(), bad_fun = a.new_label();
 
     emit_enter_frame();
@@ -81,13 +78,14 @@ void BeamGlobalAssembler::emit_handle_call_fun_error() {
 
     x86::Gp fun_thing = emit_ptr_val(RET, ARG4);
     ERTS_CT_ASSERT(FUN_HEADER_ARITY_OFFS == 8);
-    a.cmp(emit_boxed_val(fun_thing, 0, sizeof(byte)), imm(FUN_SUBTAG));
+    a.cmp(emit_boxed_val(fun_thing, TMP2, 0, sizeof(byte)), imm(FUN_SUBTAG));
     a.short_().je(bad_arity);
 
     a.bind(bad_fun);
     {
-        a.mov(x86::qword_ptr(c_p, offsetof(Process, freason)), imm(EXC_BADFUN));
-        a.mov(x86::qword_ptr(c_p, offsetof(Process, fvalue)), ARG4);
+        x86::Mem fvalue_ref = PROC_FIELD_REF(fvalue);
+        a.mov(PROC_FIELD_REF(freason), imm(EXC_BADFUN));
+        a.mov(fvalue_ref, rsize(ARG4, fvalue_ref.size()));
 
         /* The `raise_exception` fragment expects that the PC is on the
          * stack. */
@@ -152,7 +150,6 @@ void BeamGlobalAssembler::emit_handle_call_fun_error() {
         mov_imm(ARG4, nullptr);
         a.jmp(labels[raise_exception]);
     }
-#endif
 }
 
 /* Handles save_calls for local funs, which is a side-effect of our calling
