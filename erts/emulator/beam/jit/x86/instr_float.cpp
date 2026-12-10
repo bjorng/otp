@@ -209,7 +209,11 @@ void BeamModuleAssembler::emit_fconv(const ArgSource &Src,
     }
 
     a.bind(next);
+#if HALFWORD_HEAP
+    a.ud2();
+#else
     vmovsd(getArgRef(Dst), x86::xmm0);
+#endif
 }
 
 void BeamModuleAssembler::emit_i_fadd(const ArgFRegister &LHS,

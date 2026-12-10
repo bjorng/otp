@@ -1096,7 +1096,7 @@ void BeamModuleAssembler::emit_update_any_record(
 
         a.mov(ARG1, RET);
         ptr_val = emit_ptr_val(ARG1, ARG1);
-        cmp_arg(emit_boxed_val(ptr_val, next_index * sizeof(Eterm)),
+        cmp_arg(emit_boxed_val(ptr_val, TMP1, next_index * sizeof(Eterm), sizeof(Eterm)),
                 next_value,
                 ARG2);
         a.je(next);
@@ -1110,13 +1110,15 @@ void BeamModuleAssembler::emit_update_any_record(
 
         ASSERT(next_index > 0 && next_index >= copy_index);
 
-        emit_copy_words(emit_boxed_val(ptr_val, copy_index * sizeof(Eterm)),
+        emit_copy_words(emit_boxed_val(ptr_val, TMP1, copy_index * sizeof(Eterm), sizeof(Eterm)),
                         x86::qword_ptr(HTOP, copy_index * sizeof(Eterm)),
                         next_index - copy_index,
                         ARG1);
 
 #if HALFWORD_HEAP
-        a.ud2(); // FIXME
+        mov_arg(x86::ptr(HTOP, next_index * sizeof(Eterm), sizeof(Eterm)),
+                next_value,
+                ARG1);
 #else
         mov_arg(x86::qword_ptr(HTOP, next_index * sizeof(Eterm)),
                 next_value,
@@ -1125,7 +1127,7 @@ void BeamModuleAssembler::emit_update_any_record(
         copy_index = next_index + 1;
     }
 
-    emit_copy_words(emit_boxed_val(ptr_val, copy_index * sizeof(Eterm)),
+    emit_copy_words(emit_boxed_val(ptr_val, TMP1, copy_index * sizeof(Eterm), sizeof(Eterm)),
                     x86::qword_ptr(HTOP, copy_index * sizeof(Eterm)),
                     size_on_heap - copy_index,
                     ARG1);
