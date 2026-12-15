@@ -1136,6 +1136,7 @@ void BeamModuleAssembler::emit_update_any_record(
     a.add(HTOP, imm(size_on_heap * sizeof(Eterm)));
 
     a.bind(next);
+    emit_compress_pointer(RET);
     mov_arg(Dst, RET);
 }
 
