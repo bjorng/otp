@@ -1791,7 +1791,13 @@ void BeamModuleAssembler::emit_i_is_tagged_tuple_ff(const ArgLabel &NotTuple,
     emit_is_boxed(resolve_beam_label(NotTuple), Src, ARG2);
 
     (void)emit_ptr_val(ARG2, ARG2);
-    a.mov(ARG1, emit_boxed_val(ARG2));
+#if HALFWORD_HEAP
+    /* Fetch header word and first element of tuple. */
+    emit_expand_pointer(ARG2);
+    a.mov(ARG1, emit_boxed_val(ARG2, 0, sizeof(Eterm)));
+#else
+    a.mov(ARG1, emit_boxed_val(ARG2, 0, sizeof(Eterm)));
+#endif
 
     ERTS_CT_ASSERT(_TAG_HEADER_ARITYVAL == 0);
     a.test(ARG1.r8(), imm(_TAG_HEADER_MASK));
@@ -1801,7 +1807,12 @@ void BeamModuleAssembler::emit_i_is_tagged_tuple_ff(const ArgLabel &NotTuple,
     a.cmp(ARG1d, imm(Arity.get()));
     a.jne(resolve_beam_label(NotRecord));
 
+#if HALFWORD_HEAP
+    a.shr(ARG1, 32);
+    a.cmp(ARG1, imm(Tag.get()));
+#else
     a.cmp(emit_boxed_val(ARG2, sizeof(Eterm)), imm(Tag.get()));
+#endif
     a.jne(resolve_beam_label(NotRecord));
 }
 
