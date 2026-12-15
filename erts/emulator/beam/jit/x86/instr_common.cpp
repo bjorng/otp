@@ -1794,7 +1794,7 @@ void BeamModuleAssembler::emit_i_is_tagged_tuple_ff(const ArgLabel &NotTuple,
 #if HALFWORD_HEAP
     /* Fetch header word and first element of tuple. */
     emit_expand_pointer(ARG2);
-    a.mov(ARG1, emit_boxed_val(ARG2, 0, sizeof(Eterm)));
+    a.mov(ARG1, emit_boxed_val(ARG2, 0, sizeof(Eterm[2])));
 #else
     a.mov(ARG1, emit_boxed_val(ARG2, 0, sizeof(Eterm)));
 #endif
@@ -2485,9 +2485,17 @@ void BeamGlobalAssembler::emit_arith_compare_shared() {
     a.short_().jne(atom_compare);
 
     x86::Gp boxed_ptr = emit_ptr_val(ARG3, ARG1);
+
+#if HALFWORD_HEAP
+    a.mov(ARG3d, emit_boxed_val(boxed_ptr, TMP1, 0, sizeof(Eterm)));
+    boxed_ptr = emit_ptr_val(ARG5, ARG2);
+    a.mov(ARG5d, dword_ptr(TMP1, boxed_ptr, 0, -TAG_PRIMARY_BOXED));
+#else
     a.mov(ARG3, emit_boxed_val(boxed_ptr));
     boxed_ptr = emit_ptr_val(ARG5, ARG2);
     a.mov(ARG5, emit_boxed_val(boxed_ptr));
+#endif
+
     a.and_(ARG3d, imm(_TAG_HEADER_MASK));
     a.and_(ARG5d, imm(_TAG_HEADER_MASK));
     a.sub(ARG3d, imm(_TAG_HEADER_FLOAT));
