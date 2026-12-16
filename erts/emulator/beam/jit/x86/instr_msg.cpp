@@ -329,7 +329,7 @@ void BeamModuleAssembler::emit_wait_timeout_locked(const ArgSource &Src,
     emit_leave_runtime();
 
     ERTS_CT_ASSERT(RET_next < RET_wait && RET_wait < RET_badarg);
-    a.cmp(RET, RET_wait);
+    a.cmp(rsize(RET, sizeof(enum beam_jit_tmo_ret)), RET_wait);
     a.short_().je(wait);
 #ifdef JIT_HARD_DEBUG
     a.jl(next);
