@@ -1096,7 +1096,10 @@ void BeamModuleAssembler::emit_update_any_record(
 
         a.mov(ARG1, RET);
         ptr_val = emit_ptr_val(ARG1, ARG1);
-        cmp_arg(emit_boxed_val(ptr_val, TMP1, next_index * sizeof(Eterm), sizeof(Eterm)),
+        cmp_arg(emit_boxed_val(ptr_val,
+                               TMP1,
+                               next_index * sizeof(Eterm),
+                               sizeof(Eterm)),
                 next_value,
                 ARG2);
         a.je(next);
@@ -1110,7 +1113,10 @@ void BeamModuleAssembler::emit_update_any_record(
 
         ASSERT(next_index > 0 && next_index >= copy_index);
 
-        emit_copy_words(emit_boxed_val(ptr_val, TMP1, copy_index * sizeof(Eterm), sizeof(Eterm)),
+        emit_copy_words(emit_boxed_val(ptr_val,
+                                       TMP1,
+                                       copy_index * sizeof(Eterm),
+                                       sizeof(Eterm)),
                         x86::qword_ptr(HTOP, copy_index * sizeof(Eterm)),
                         next_index - copy_index,
                         ARG1);
@@ -1127,7 +1133,10 @@ void BeamModuleAssembler::emit_update_any_record(
         copy_index = next_index + 1;
     }
 
-    emit_copy_words(emit_boxed_val(ptr_val, TMP1, copy_index * sizeof(Eterm), sizeof(Eterm)),
+    emit_copy_words(emit_boxed_val(ptr_val,
+                                   TMP1,
+                                   copy_index * sizeof(Eterm),
+                                   sizeof(Eterm)),
                     x86::qword_ptr(HTOP, copy_index * sizeof(Eterm)),
                     size_on_heap - copy_index,
                     ARG1);
@@ -2506,9 +2515,18 @@ void BeamGlobalAssembler::emit_arith_compare_shared() {
     a.jne(generic_compare);
 
     boxed_ptr = emit_ptr_val(ARG1, ARG1);
+
+#if HALFWORD_HEAP
+    vmovsd(x86::xmm0,
+           qword_ptr(TMP1, boxed_ptr, 0, sizeof(Eterm) - TAG_PRIMARY_BOXED));
+    boxed_ptr = emit_ptr_val(ARG2, ARG2);
+    vmovsd(x86::xmm1,
+           qword_ptr(TMP1, boxed_ptr, 0, sizeof(Eterm) - TAG_PRIMARY_BOXED));
+#else
     vmovsd(x86::xmm0, emit_boxed_val(boxed_ptr, sizeof(Eterm)));
     boxed_ptr = emit_ptr_val(ARG2, ARG2);
     vmovsd(x86::xmm1, emit_boxed_val(boxed_ptr, sizeof(Eterm)));
+#endif
     vucomisd(x86::xmm0, x86::xmm1);
 
     /* `vucomisd` doesn't set the flags the same way `test` and
@@ -2558,7 +2576,8 @@ void BeamGlobalAssembler::emit_arith_compare_shared() {
 
         emit_leave_runtime();
 
-        a.test(RET, RET);
+        x86::Gp reg = rsize(RET, sizeof(Sint));
+        a.test(reg, reg);
 
         emit_leave_frame();
         a.ret();
@@ -2643,7 +2662,7 @@ void BeamModuleAssembler::emit_is_lt(const ArgLabel &Fail,
 
     /* Both arguments are smalls. */
     if (!never_small) {
-        a.cmp(ARG1, ARG2);
+        a.cmp(rsize(ARG1, sizeof(Eterm)), rsize(ARG2, sizeof(Eterm)));
         if (need_generic) {
             a.short_().jmp(do_jge);
         }
@@ -2793,7 +2812,8 @@ void BeamModuleAssembler::emit_is_ge(const ArgLabel &Fail,
     /* Both arguments are smalls. */
     a.bind(small);
     if (!never_small) {
-        cmp_preserve_cache(ARG1, ARG2);
+        const auto sz = sizeof(Eterm);
+        cmp_preserve_cache(rsize(ARG1, sz), rsize(ARG2, sz));
         if (need_generic) {
             a.short_().jmp(do_jl);
         }
