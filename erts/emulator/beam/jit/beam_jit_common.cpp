@@ -1258,8 +1258,16 @@ enum beam_jit_tmo_ret beam_jit_wait_timeout(Process *c_p,
                  * c_p->def_arg_reg[0].  Note that it is safe to use this
                  * location because there are no living x registers in
                  * a receive statement.
+                 *
+                 * The halfword emulator will also use
+                 * c_p->def_arg_reg[1].
                  */
+#if HALFWORD_HEAP
+                const BeamInstr** pi = (const BeamInstr **) c_p->def_arg_reg;
+                *pi = (const BeamInstr*)next;
+#else
                 c_p->def_arg_reg[0] = (BeamInstr)next;
+#endif
             } else { /* Wrong time */
                 erts_proc_unlock(c_p, ERTS_PROC_LOCKS_MSG_RECEIVE);
                 c_p->freason = EXC_TIMEOUT_VALUE;
