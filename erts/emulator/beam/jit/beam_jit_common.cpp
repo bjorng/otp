@@ -1263,8 +1263,8 @@ enum beam_jit_tmo_ret beam_jit_wait_timeout(Process *c_p,
                  * c_p->def_arg_reg[1].
                  */
 #if HALFWORD_HEAP
-                const BeamInstr** pi = (const BeamInstr **) c_p->def_arg_reg;
-                *pi = (const BeamInstr*)next;
+                const BeamInstr **pi = (const BeamInstr **)c_p->def_arg_reg;
+                *pi = (const BeamInstr *)next;
 #else
                 c_p->def_arg_reg[0] = (BeamInstr)next;
 #endif

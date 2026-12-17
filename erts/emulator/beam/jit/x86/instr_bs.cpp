@@ -3290,7 +3290,8 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
                 }
                 a.mov(bin_base, emit_boxed_val(ctx, base_offset));
                 a.and_(bin_base, imm(~ERL_SUB_BITS_FLAG_MASK));
-                a.add(emit_boxed_val(ctx, start_offset, sizeof(Uint)), imm(seg.size));
+                a.add(emit_boxed_val(ctx, start_offset, sizeof(Uint)),
+                      imm(seg.size));
 
                 emit_read_bits(seg.size, bin_base, bin_position, bitdata);
             }
