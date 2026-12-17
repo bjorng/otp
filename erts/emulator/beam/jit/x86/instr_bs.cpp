@@ -249,14 +249,23 @@ void BeamModuleAssembler::emit_i_bs_match_string(const ArgRegister &Ctx,
 
 void BeamModuleAssembler::emit_i_bs_get_position(const ArgRegister &Ctx,
                                                  const ArgRegister &Dst) {
-    x86::Gp tmp_reg = alloc_temp_reg();
+    const size_t offset_size = sizeof(ErlSubBits::start);
 
+#if HALFWORD_HEAP
+    /* We must be sure it's not RET. */
+    x86::Gp tmp_reg = TMP1;
+#else
+    x86::Gp tmp_reg = alloc_temp_reg();
+#endif
     mov_arg(ARG1, Ctx);
 
     /* Match contexts can never be literals, so we can skip clearing literal
      * tags. */
     mov_preserve_cache(tmp_reg,
-                       emit_boxed_val(ARG1, offsetof(ErlSubBits, start)));
+                       emit_boxed_val(ARG1,
+                                      RET,
+                                      offsetof(ErlSubBits, start),
+                                      offset_size));
     preserve_cache(
             [&]() {
                 a.sal(tmp_reg, imm(_TAG_IMMED1_SIZE));
@@ -390,6 +399,8 @@ void BeamModuleAssembler::emit_bs_test_tail2(const ArgLabel &Fail,
 
 void BeamModuleAssembler::emit_bs_set_position(const ArgRegister &Ctx,
                                                const ArgRegister &Pos) {
+    const size_t offset_size = sizeof(ErlSubBits::start);
+
     mov_arg(ARG1, Ctx);
     mov_arg(ARG2, Pos);
 
@@ -398,7 +409,11 @@ void BeamModuleAssembler::emit_bs_set_position(const ArgRegister &Ctx,
                 a.sar(ARG2, imm(_TAG_IMMED1_SIZE));
             },
             ARG2);
+#if HALFWORD_HEAP
+    a.mov(emit_boxed_val(ARG1, RET, offsetof(ErlSubBits, start), offset_size), ARG2);
+#else
     mov_preserve_cache(emit_boxed_val(ARG1, offsetof(ErlSubBits, start)), ARG2);
+#endif
 }
 
 void BeamModuleAssembler::emit_i_bs_get_binary_all2(const ArgRegister &Ctx,
@@ -3155,7 +3170,7 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
     bool next_instr_clobbers = false;
     int count = segments.size();
 
-    const size_t offset_size = sizeof(Uint);
+    const size_t offset_size = sizeof(ErlSubBits::start);
 
     for (int i = 0; i < count; i++) {
         auto seg = segments[i];
