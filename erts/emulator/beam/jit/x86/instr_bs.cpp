@@ -159,14 +159,14 @@ void BeamModuleAssembler::emit_i_bs_start_match3(const ArgRegister &Src,
                    offsetof(ErlSubBits, base_flags) == sizeof(Eterm));
     a.mov(RETd,
           emit_boxed_val(boxed_ptr,
+                         TMP1,
                          offsetof(ErlSubBits, base_flags),
                          sizeof(Uint32)));
-
     ERTS_CT_ASSERT((HEADER_SUB_BITS & _TAG_PRIMARY_MASK) == 0 &&
                    (ERL_SUB_BITS_FLAG_MASK == _TAG_PRIMARY_MASK));
     a.and_(RETd, imm(ERL_SUB_BITS_FLAG_MASK));
     a.xor_(RETd, imm(HEADER_SUB_BITS | ERL_SUB_BITS_FLAGS_MATCH_CONTEXT));
-    a.xor_(RETd, emit_boxed_val(boxed_ptr, 0, sizeof(Uint32)));
+    a.xor_(RETd, emit_boxed_val(boxed_ptr, TMP1, 0, sizeof(Uint32)));
 #if defined(HARD_DEBUG) || defined(ERTS_CCONV_DEBUG)
     a.jz(next);
 #else
@@ -197,6 +197,7 @@ void BeamModuleAssembler::emit_i_bs_start_match3(const ArgRegister &Src,
     }
 
     a.bind(next);
+    emit_compress_pointer(ARG2);
     mov_arg(Dst, ARG2);
 }
 
@@ -1070,9 +1071,9 @@ void BeamModuleAssembler::emit_bs_init_writable() {
     emit_enter_runtime<Update::eReductions | Update::eHeapAlloc>();
 
     a.mov(ARG1, c_p);
-    a.mov(ARG2, getXRef(0));
+    a.mov(rsize(ARG2, sizeof(Eterm)), getXRef(0));
     runtime_call<Eterm (*)(Process *, Eterm), erts_bs_init_writable>();
-    a.mov(getXRef(0), RET);
+    a.mov(getXRef(0), rsize(RET, sizeof(Eterm)));
 
     emit_leave_runtime<Update::eReductions | Update::eHeapAlloc>();
 }
@@ -3169,6 +3170,7 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
             auto unit = seg.unit;
             comment("ensure_at_least %ld %ld", size, seg.unit);
             mov_arg(ctx, Ctx);
+            emit_expand_pointer(ctx);
             if (unit == 1) {
                 a.mov(bin_position, emit_boxed_val(ctx, start_offset));
                 a.lea(RET, qword_ptr(bin_position, size));
@@ -3271,15 +3273,17 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
             } else {
                 if (!is_ctx_valid) {
                     mov_arg(ctx, Ctx);
+                    emit_expand_pointer(ctx);
                     is_ctx_valid = true;
                 }
                 if (!is_position_valid) {
-                    a.mov(bin_position, emit_boxed_val(ctx, start_offset));
+                    a.mov(rsize(bin_position, sizeof(Uint)),
+                          emit_boxed_val(ctx, start_offset, sizeof(Uint)));
                     is_position_valid = true;
                 }
                 a.mov(bin_base, emit_boxed_val(ctx, base_offset));
                 a.and_(bin_base, imm(~ERL_SUB_BITS_FLAG_MASK));
-                a.add(emit_boxed_val(ctx, start_offset), imm(seg.size));
+                a.add(emit_boxed_val(ctx, start_offset, sizeof(Uint)), imm(seg.size));
 
                 emit_read_bits(seg.size, bin_base, bin_position, bitdata);
             }
