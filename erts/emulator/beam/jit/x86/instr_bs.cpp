@@ -250,22 +250,16 @@ void BeamModuleAssembler::emit_i_bs_match_string(const ArgRegister &Ctx,
 void BeamModuleAssembler::emit_i_bs_get_position(const ArgRegister &Ctx,
                                                  const ArgRegister &Dst) {
     const size_t offset_size = sizeof(ErlSubBits::start);
-
-#if HALFWORD_HEAP
-    /* We must be sure it's not RET. */
     x86::Gp tmp_reg = TMP1;
-#else
-    x86::Gp tmp_reg = alloc_temp_reg();
-#endif
+
     mov_arg(ARG1, Ctx);
+    emit_expand_pointer(ARG1);
 
     /* Match contexts can never be literals, so we can skip clearing literal
      * tags. */
-    mov_preserve_cache(tmp_reg,
-                       emit_boxed_val(ARG1,
-                                      RET,
-                                      offsetof(ErlSubBits, start),
-                                      offset_size));
+    mov_preserve_cache(
+            tmp_reg,
+            emit_boxed_val(ARG1, offsetof(ErlSubBits, start), offset_size));
     preserve_cache(
             [&]() {
                 a.sal(tmp_reg, imm(_TAG_IMMED1_SIZE));
@@ -402,6 +396,7 @@ void BeamModuleAssembler::emit_bs_set_position(const ArgRegister &Ctx,
     const size_t offset_size = sizeof(ErlSubBits::start);
 
     mov_arg(ARG1, Ctx);
+    emit_expand_pointer(ARG1);
     mov_arg(ARG2, Pos);
 
     preserve_cache(
@@ -410,9 +405,12 @@ void BeamModuleAssembler::emit_bs_set_position(const ArgRegister &Ctx,
             },
             ARG2);
 #if HALFWORD_HEAP
-    a.mov(emit_boxed_val(ARG1, RET, offsetof(ErlSubBits, start), offset_size), ARG2);
+    a.mov(emit_boxed_val(ARG1, offsetof(ErlSubBits, start), offset_size),
+          ARG2d);
 #else
-    mov_preserve_cache(emit_boxed_val(ARG1, offsetof(ErlSubBits, start)), ARG2);
+    mov_preserve_cache(
+            emit_boxed_val(ARG1, offsetof(ErlSubBits, start), offset_size),
+            rsize(ARG2, offset_size));
 #endif
 }
 
@@ -438,9 +436,13 @@ void BeamModuleAssembler::emit_i_bs_get_binary_all2(const ArgRegister &Ctx,
 }
 
 void BeamGlobalAssembler::emit_bs_get_tail_shared() {
+    const size_t offset_size = sizeof(ErlSubBits::start);
+    const size_t orig_size = sizeof(ErlSubBits::orig);
+
     emit_enter_runtime<Update::eHeapOnlyAlloc>();
 
-    a.mov(ARG2, emit_boxed_val(ARG1, offsetof(ErlSubBits, orig)));
+    a.mov(rsize(ARG2, orig_size),
+          emit_boxed_val(ARG1, offsetof(ErlSubBits, orig), orig_size));
     a.mov(ARG3, ARG2);
 
     /* ARG2 = tag bits of mb.orig, ARG3 = mb.orig without tag bits  */
@@ -449,10 +451,12 @@ void BeamGlobalAssembler::emit_bs_get_tail_shared() {
 
     a.mov(ARG4, emit_boxed_val(ARG1, offsetof(ErlSubBits, base_flags)));
     a.and_(ARG4, imm(~ERL_SUB_BITS_FLAG_MASK));
-    a.mov(ARG5, emit_boxed_val(ARG1, offsetof(ErlSubBits, start)));
+    a.mov(rsize(ARG5, offset_size),
+          emit_boxed_val(ARG1, offsetof(ErlSubBits, start), offset_size));
 
     /* Extracted size = end - start */
-    a.mov(ARG6, emit_boxed_val(ARG1, offsetof(ErlSubBits, end)));
+    a.mov(rsize(ARG6, offset_size),
+          emit_boxed_val(ARG1, offsetof(ErlSubBits, end), offset_size));
     a.sub(ARG6, ARG5);
 
     a.lea(ARG1, x86::qword_ptr(c_p, offsetof(Process, htop)));
@@ -479,6 +483,7 @@ void BeamModuleAssembler::emit_bs_get_tail(const ArgRegister &Ctx,
                           Ctx,
                           ARG1);
 
+    emit_expand_pointer(ARG1);
     safe_fragment_call(ga->get_bs_get_tail_shared());
 
     mov_arg(Dst, RET);
@@ -577,6 +582,7 @@ void BeamModuleAssembler::emit_i_bs_get_bin_and_tail(const ArgRegister &Ctx,
                        Dst1);
 
     mov_arg(ARG1, Ctx);
+    emit_expand_pointer(ARG1);
     safe_fragment_call(ga->get_bs_get_tail_shared());
     mov_arg(Dst2, RET);
 }
@@ -3197,11 +3203,10 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
                       emit_boxed_val(ctx, end_offset, offset_size));
                 a.ja(resolve_beam_label(Fail));
             } else if (size == 0 && next_instr_clobbers) {
-#if HALFWORD_HEAP
-                a.ud2();
-#endif
-                a.mov(RET, emit_boxed_val(ctx, end_offset));
-                a.sub(RET, emit_boxed_val(ctx, start_offset));
+                a.mov(rsize(RET, offset_size),
+                      emit_boxed_val(ctx, end_offset, offset_size));
+                a.sub(rsize(RET, offset_size),
+                      emit_boxed_val(ctx, start_offset, offset_size));
                 is_ctx_valid = is_position_valid = false;
             } else {
 #if HALFWORD_HEAP
@@ -3362,8 +3367,10 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
             auto Dst = seg.dst;
 
             comment("read integer %ld", bits);
+
             if (!is_ctx_valid) {
                 mov_arg(ctx, Ctx);
+                emit_expand_pointer(ctx);
                 is_ctx_valid = true;
             }
             if (!is_position_valid) {
@@ -3452,6 +3459,7 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
                 a.mov(ARG1, ctx);
             } else {
                 mov_arg(ARG1, Ctx);
+                emit_expand_pointer(ARG1);
             }
             safe_fragment_call(ga->get_bs_get_tail_shared());
             mov_arg(seg.dst, RET);

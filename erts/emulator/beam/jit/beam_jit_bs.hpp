@@ -92,7 +92,7 @@ struct BsmSegment {
     } action;
     ArgVal live;
     Uint size;
-    Uint unit;
+    Uint64 unit;
     Uint flags;
     ArgRegister dst;
 };

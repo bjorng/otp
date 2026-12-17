@@ -1870,7 +1870,7 @@ protected:
             /* Note that the cast to Sint is necessary to handle
              * negative numbers such as NIL. */
             if (val.isImmed() &&
-                Bitwise::fits_signed<32>((Sint)val.as<ArgImmed>().get())) {
+                Bitwise::fits_signed<32>((Sint64)val.as<ArgImmed>().get())) {
                 comment("simplified compare of BEAM register");
                 preserve_cache([&]() {
                     a.cmp(reg, imm((Sint)val.as<ArgImmed>().get()));
@@ -1886,9 +1886,9 @@ protected:
             /* Note that the cast to Sint is necessary to handle
              * negative numbers such as NIL. */
             if (val.isImmed() &&
-                Bitwise::fits_signed<32>((Sint)val.as<ArgImmed>().get())) {
+                Bitwise::fits_signed<32>((Sint64)val.as<ArgImmed>().get())) {
                 preserve_cache([&]() {
-                    a.cmp(mem, imm((Sint)val.as<ArgImmed>().get()));
+                    a.cmp(mem, imm((Sint64)val.as<ArgImmed>().get()));
                 });
             } else {
                 mov_arg(spill, val);
@@ -1899,7 +1899,7 @@ protected:
 
     void cmp_arg(x86::Gp gp, const ArgVal &val, const x86::Gp &spill) {
         if (val.isImmed() &&
-            Bitwise::fits_signed<32>((Sint)val.as<ArgImmed>().get())) {
+            Bitwise::fits_signed<32>((Sint64)val.as<ArgImmed>().get())) {
             preserve_cache([&]() {
                 a.cmp(gp, imm((Sint)val.as<ArgImmed>().get()));
             });
@@ -2010,7 +2010,7 @@ protected:
         if (from.isImmed()) {
             auto val = from.as<ArgImmed>().get();
 
-            if (Bitwise::fits_signed<32>((Sint)val)) {
+            if (Bitwise::fits_signed<32>((Sint64)val)) {
                 preserve_cache(
                         [&]() {
                             a.mov(to, imm(val));
@@ -2032,10 +2032,10 @@ protected:
         } else if (from.isWord()) {
             auto val = from.as<ArgWord>().get();
 
-            if (Bitwise::fits_signed<32>((Sint)val)) {
+            if (Bitwise::fits_signed<32>((Sint64)val)) {
                 preserve_cache(
                         [&]() {
-                            a.mov(to, imm((Sint)val));
+                            a.mov(to, imm((Sint64)val));
                         },
                         to);
             } else {
@@ -2072,7 +2072,7 @@ protected:
     void mov_arg(const ArgRegister &to, BeamInstr from, const x86::Gp &spill) {
         preserve_cache(
                 [&]() {
-                    if (Bitwise::fits_signed<32>((Sint)from)) {
+                    if (Bitwise::fits_signed<32>((Sint64)from)) {
                         a.mov(getArgRef(to), imm(from));
                     } else {
                         a.mov(spill, imm(from));
