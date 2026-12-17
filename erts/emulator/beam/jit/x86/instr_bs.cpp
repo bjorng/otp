@@ -3155,6 +3155,8 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
     bool next_instr_clobbers = false;
     int count = segments.size();
 
+    const size_t offset_size = sizeof(Uint);
+
     for (int i = 0; i < count; i++) {
         auto seg = segments[i];
 
@@ -3173,15 +3175,23 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
             mov_arg(ctx, Ctx);
             emit_expand_pointer(ctx);
             if (unit == 1) {
-                a.mov(bin_position, emit_boxed_val(ctx, start_offset));
+                a.mov(rsize(bin_position, offset_size),
+                      emit_boxed_val(ctx, start_offset, offset_size));
                 a.lea(RET, qword_ptr(bin_position, size));
-                a.cmp(RET, emit_boxed_val(ctx, end_offset));
+                a.cmp(rsize(RET, offset_size),
+                      emit_boxed_val(ctx, end_offset, offset_size));
                 a.ja(resolve_beam_label(Fail));
             } else if (size == 0 && next_instr_clobbers) {
+#if HALFWORD_HEAP
+                a.ud2();
+#endif
                 a.mov(RET, emit_boxed_val(ctx, end_offset));
                 a.sub(RET, emit_boxed_val(ctx, start_offset));
                 is_ctx_valid = is_position_valid = false;
             } else {
+#if HALFWORD_HEAP
+                a.ud2();
+#endif
                 a.mov(RET, emit_boxed_val(ctx, end_offset));
                 a.mov(bin_position, emit_boxed_val(ctx, start_offset));
                 a.sub(RET, bin_position);
@@ -3216,11 +3226,11 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
 
             mov_arg(ctx, Ctx);
             emit_expand_pointer(ctx);
-            a.mov(rsize(RET, sizeof(Uint)),
-                  emit_boxed_val(ctx, end_offset, sizeof(Uint)));
+            a.mov(rsize(RET, offset_size),
+                  emit_boxed_val(ctx, end_offset, offset_size));
             if (next_instr_clobbers) {
-                a.sub(rsize(RET, sizeof(Uint)),
-                      emit_boxed_val(ctx, start_offset, sizeof(Uint)));
+                a.sub(rsize(RET, offset_size),
+                      emit_boxed_val(ctx, start_offset, offset_size));
                 is_ctx_valid = is_position_valid = false;
             } else {
 #if HALFWORD_HEAP
@@ -3284,13 +3294,13 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
                     is_ctx_valid = true;
                 }
                 if (!is_position_valid) {
-                    a.mov(rsize(bin_position, sizeof(Uint)),
-                          emit_boxed_val(ctx, start_offset, sizeof(Uint)));
+                    a.mov(rsize(bin_position, offset_size),
+                          emit_boxed_val(ctx, start_offset, offset_size));
                     is_position_valid = true;
                 }
                 a.mov(bin_base, emit_boxed_val(ctx, base_offset));
                 a.and_(bin_base, imm(~ERL_SUB_BITS_FLAG_MASK));
-                a.add(emit_boxed_val(ctx, start_offset, sizeof(Uint)),
+                a.add(emit_boxed_val(ctx, start_offset, offset_size),
                       imm(seg.size));
 
                 emit_read_bits(seg.size, bin_base, bin_position, bitdata);
