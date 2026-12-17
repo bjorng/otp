@@ -589,6 +589,7 @@ void BeamModuleAssembler::emit_i_bs_get_float2(const ArgRegister &Ctx,
         /* ARG2 set above */
         mov_imm(ARG3, Flags.get());
         a.sub(ARG4, imm(TAG_PRIMARY_BOXED));
+        emit_expand_pointer(ARG4);
         runtime_call<Eterm (*)(Process *, Uint, unsigned, ErlSubBits *),
                      erts_bs_get_float_2>();
 
@@ -3214,11 +3215,17 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
             comment("ensure_exactly %ld", size);
 
             mov_arg(ctx, Ctx);
-            a.mov(RET, emit_boxed_val(ctx, end_offset));
+            emit_expand_pointer(ctx);
+            a.mov(rsize(RET, sizeof(Uint)),
+                  emit_boxed_val(ctx, end_offset, sizeof(Uint)));
             if (next_instr_clobbers) {
-                a.sub(RET, emit_boxed_val(ctx, start_offset));
+                a.sub(rsize(RET, sizeof(Uint)),
+                      emit_boxed_val(ctx, start_offset, sizeof(Uint)));
                 is_ctx_valid = is_position_valid = false;
             } else {
+#if HALFWORD_HEAP
+                a.ud2();
+#endif
                 a.mov(bin_position, emit_boxed_val(ctx, start_offset));
                 a.sub(RET, bin_position);
                 is_ctx_valid = is_position_valid = true;
