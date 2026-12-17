@@ -2387,9 +2387,17 @@ void BeamGlobalAssembler::emit_arith_eq_shared() {
     a.short_().jne(generic_compare);
 
     x86::Gp boxed_ptr = emit_ptr_val(ARG3, ARG1);
+
+#if HALFWORD_HEAP
+    a.mov(ARG3d, emit_boxed_val(boxed_ptr, TMP1, 0, sizeof(Eterm)));
+    boxed_ptr = emit_ptr_val(ARG5, ARG2);
+    a.mov(ARG5d, dword_ptr(TMP1, boxed_ptr, 0, -TAG_PRIMARY_BOXED));
+#else
     a.mov(ARG3, emit_boxed_val(boxed_ptr));
     boxed_ptr = emit_ptr_val(ARG5, ARG2);
     a.mov(ARG5, emit_boxed_val(boxed_ptr));
+#endif
+
     a.and_(ARG3d, imm(_TAG_HEADER_MASK));
     a.and_(ARG5d, imm(_TAG_HEADER_MASK));
     a.sub(ARG3d, imm(_TAG_HEADER_FLOAT));
@@ -2398,10 +2406,18 @@ void BeamGlobalAssembler::emit_arith_eq_shared() {
     a.short_().jne(generic_compare);
 
     boxed_ptr = emit_ptr_val(ARG1, ARG1);
+
+#if HALFWORD_HEAP
+    vmovsd(x86::xmm0,
+           qword_ptr(TMP1, boxed_ptr, 0, sizeof(Eterm) - TAG_PRIMARY_BOXED));
+    boxed_ptr = emit_ptr_val(ARG2, ARG2);
+    vmovsd(x86::xmm1,
+           qword_ptr(TMP1, boxed_ptr, 0, sizeof(Eterm) - TAG_PRIMARY_BOXED));
+#else
     vmovsd(x86::xmm0, emit_boxed_val(boxed_ptr, sizeof(Eterm)));
     boxed_ptr = emit_ptr_val(ARG2, ARG2);
     vmovsd(x86::xmm1, emit_boxed_val(boxed_ptr, sizeof(Eterm)));
-
+#endif
     /* All float terms are finite so our caller only needs to check ZF. We don't
      * need to check for errors (PF). */
     vucomisd(x86::xmm0, x86::xmm1);
@@ -2434,7 +2450,7 @@ void BeamModuleAssembler::emit_is_eq(const ArgLabel &Fail,
     mov_arg(ARG2, B); /* May clobber ARG1 */
     mov_arg(ARG1, A);
 
-    a.cmp(ARG1, ARG2);
+    a.cmp(rsize(ARG1, sizeof(Eterm)), rsize(ARG2, sizeof(Eterm)));
     a.short_().je(next);
 
     if (always_one_of<BeamTypeId::Cons, BeamTypeId::AlwaysBoxed>(A) ||
