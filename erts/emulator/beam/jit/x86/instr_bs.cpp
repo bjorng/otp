@@ -652,6 +652,7 @@ void BeamModuleAssembler::emit_i_bs_get_float2(const ArgRegister &Ctx,
  */
 void BeamGlobalAssembler::emit_bs_get_utf8_short_shared() {
     const int start_offset = offsetof(ErlSubBits, start);
+    const size_t start_size = sizeof(ErlSubBits::start);
 
     const x86::Gp ctx = ARG1;
     const x86::Gp bin_position = ARG2;
@@ -773,7 +774,7 @@ void BeamGlobalAssembler::emit_bs_get_utf8_short_shared() {
 
     /* Handle plain old ASCII (code point < 128). */
     a.bind(ascii);
-    a.add(x86::qword_ptr(ctx, start_offset), imm(8));
+    a.add(x86::ptr(ctx, start_offset, start_size), imm(8));
     a.shr(RET, imm(56 - _TAG_IMMED1_SIZE));
     a.or_(RET, imm(_TAG_IMMED1_SMALL)); /* Always clears ZF. */
     a.ret();
@@ -798,6 +799,8 @@ void BeamGlobalAssembler::emit_bs_get_utf8_shared() {
     x86::Gp extracted_value_d = ARG3d, extracted_value_b = ARG3.r8();
     x86::Gp control_mask_d = ARG5d;
     x86::Gp error_mask_d = ARG6d;
+
+    const size_t start_size = sizeof(ErlSubBits::start);
 
     ASSERT(extracted_value_d != shift_d);
     ASSERT(control_mask_d != shift_d);
@@ -927,7 +930,8 @@ void BeamGlobalAssembler::emit_bs_get_utf8_shared() {
     a.cmp(byte_count_d, imm(2));
     a.ja(error);
 
-    a.mov(x86::qword_ptr(ARG1, offsetof(ErlSubBits, start)), ARG3);
+    a.mov(x86::ptr(ARG1, offsetof(ErlSubBits, start), start_size),
+          rsize(ARG3, start_size));
 
     a.shl(RETd, imm(_TAG_IMMED1_SIZE));
     a.or_(RETd, imm(_TAG_IMMED1_SMALL)); /* Always clears ZF. */
@@ -948,6 +952,9 @@ void BeamModuleAssembler::emit_bs_get_utf8(const ArgRegister &Ctx,
     const int start_offset = offsetof(ErlSubBits, start);
     const int end_offset = offsetof(ErlSubBits, end);
 
+    const size_t start_size = sizeof(ErlSubBits::start);
+    const size_t end_size = sizeof(ErlSubBits::end);
+
     const x86::Gp ctx = ARG1;
     const x86::Gp bin_position = ARG2;
     const x86::Gp bin_base = ARG3;
@@ -956,10 +963,12 @@ void BeamModuleAssembler::emit_bs_get_utf8(const ArgRegister &Ctx,
           check = a.new_label(), done = a.new_label();
 
     mov_arg(ctx, Ctx);
+    emit_expand_pointer(ctx);
 
     a.sub(ctx, imm(TAG_PRIMARY_BOXED));
-    a.mov(bin_position, x86::qword_ptr(ctx, start_offset));
-    a.mov(RET, x86::qword_ptr(ctx, end_offset));
+    a.mov(rsize(bin_position, start_size),
+          x86::ptr(ctx, start_offset, start_size));
+    a.mov(rsize(RET, end_size), x86::ptr(ctx, end_offset, end_size));
     a.mov(bin_base, x86::qword_ptr(ctx, base_offset));
     a.and_(bin_base, imm(~ERL_SUB_BITS_FLAG_MASK));
     a.sub(RET, bin_position);
@@ -985,7 +994,7 @@ void BeamModuleAssembler::emit_bs_get_utf8(const ArgRegister &Ctx,
     a.short_().js(multi_byte);
 
     /* Handle plain old ASCII (code point < 128). */
-    a.add(x86::qword_ptr(ctx, start_offset), imm(8));
+    a.add(x86::ptr(ctx, start_offset, start_size), imm(8));
     a.shr(RETd, imm(24 - _TAG_IMMED1_SIZE));
     a.or_(RETd, imm(_TAG_IMMED1_SMALL));
     a.short_().jmp(done);
@@ -1036,6 +1045,7 @@ void BeamModuleAssembler::emit_bs_get_utf16(const ArgRegister &Ctx,
                                             const ArgLabel &Fail,
                                             const ArgWord &Flags) {
     mov_arg(ARG1, Ctx);
+    emit_expand_pointer(ARG1);
 
     emit_enter_runtime();
 
