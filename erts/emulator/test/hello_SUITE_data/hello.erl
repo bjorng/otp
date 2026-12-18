@@ -35,7 +35,7 @@
 -export([start/0, start/2, hello/1, undefined_function/3, id/1]).
 
 %% Internal exports.
-%% -export([process_main/1, basic_hibernator/1]).
+-export([process_main/1, basic_hibernator/1]).
 
 %% Internal exports for estone.
 -compile({no_auto_import,[max/2]}).
@@ -74,6 +74,7 @@
 %%    res = erl_spawn_system_process(&parent, am_hello, am_start, args, &so);
 %%
 start(_BootMod, BootArgs) ->
+    erlang:display({line,?LINE}),
     hello(BootArgs),
     halt(42, []).
 
@@ -111,7 +112,7 @@ start() ->
         Any -> Any
     end.
 
--define(EARLY_DAYS, true).
+-define(EARLY_DAYS, false).
 
 -if(?EARLY_DAYS).
 %% This definition will do if test_apply_errors/1 is commented out.
@@ -143,43 +144,42 @@ test(BootArgs) ->
     apply_test(),
     guard_bif_test(),
     test_catches(),
-    erlang:display({line,?LINE}),
     test_try_catch(),
-    erlang:display({line,?LINE}),
     guard_bif_errors(),
-    erlang:display({line,?LINE}),
     test_return_yielding(),
-    erlang:display({line,?LINE}),
     test_jmp(),
-    erlang:display({line,?LINE}),
-    %% test_length(BootArgs),
+    test_length(BootArgs),
     %% test_float(),
-    %% test_funs(),
+    test_funs(),
 
-    %% %% From this point on, EARLY_DAYS must be set false so that
-    %% %% it is possible to define an error_handler similar to the
-    %% %% error_handler in the KERNEL application.
-    %% test_apply_errors(),
-    %% test_fun_call_errors(),
-    %% test_processes(),
-    %% test_set_tuple_element(),
-    %% test_tagged_tuple(),
-    %% test_select_val(),
-    %% test_external_call_errors(),
-    %% test_is_lt(),
-    %% test_is_ge(),
-    %% test_is_ne_exact(),
-    %% test_selective_receive(),
-    %% test_receive_timeout(),
-    %% test_error_action_code(),
-    %% test_is_eq_arith(),
-    %% test_is_ne_arith(),
+    %% From this point on, EARLY_DAYS must be set false so that
+    %% it is possible to define an error_handler similar to the
+    %% error_handler in the KERNEL application.
+    test_apply_errors(),
+    test_fun_call_errors(),
+    test_processes(),
+    test_set_tuple_element(),
+    test_tagged_tuple(),
+    test_select_val(),
+    test_external_call_errors(),
+    test_is_lt(),
+
+    test_is_ge(),
+    test_is_ne_exact(),
+    test_selective_receive(),
+    test_receive_timeout(),
+    test_error_action_code(),
+    test_is_eq_arith(),
+    test_is_ne_arith(),
+    %% erlang:display({line,?LINE}),
     %% test_trace_breakpoint(),
-    %% test_remove_message(),
-    %% test_receive_optimizations(),
-    %% test_is_function(),
-    %% test_bs_match(),
-    %% test_bs_construct(),
+    test_remove_message(),
+    test_receive_optimizations(),
+    test_is_function(),
+    erlang:display({line,?LINE}),
+    test_bs_match(),
+    %%erlang:display({line,?LINE}),
+    %%test_bs_construct(),
     %% test_yield(),
     %% test_maps(),
     %% test_is_port(),
@@ -549,7 +549,6 @@ test_try_catch() ->
             [{?MODULE,foobar,[{a,b},{x,y}],_}] = Stk1
     end,
 
-    erlang:display({line,?LINE}),
     try implicit_rethrow() of
         _ ->
             error(expected_failure)
@@ -558,7 +557,6 @@ test_try_catch() ->
             ok
     end,
 
-    erlang:display({line,?LINE}),
     try explicit_rethrow() of
         _ ->
             error(expected_failure)
@@ -682,12 +680,9 @@ guard_bif_errors() ->
     ?ExpectError(badarg, node(id(no_pid))),
     ?ExpectError(badarith, id(a) band 42),
     ?ExpectError(badarith, bnot id(a)),
-    erlang:display({line,?LINE}),
 
     ?ExpectError(badarg, trunc(id(bad))),
     ?ExpectError(badarg, erlang:integer_trailing_zeroes(id(a))),
-
-    erlang:display({line,?LINE}),
 
     ok.
 
@@ -755,13 +750,14 @@ seq_loop(N, X, L) ->
     seq_loop(N - 1, X, [X|L]).
 
 test_float() ->
+
     Float = id(42.0),
     Zero = id(0.0),
 
     true = is_float(Float),
     true = is_float(Zero),
 
-    Mul3 = Float * 3,
+    Mul3 = Float * 3.0,
     0.0 = Mul3 * Zero,
     42.0 = Mul3 / 3.0,
     126.0 = Mul3,
@@ -1398,9 +1394,12 @@ ne_1(_, _) ->
     id(false).
 
 test_trace_breakpoint() ->
+    erlang:display({line,?LINE}),
     erts_internal:trace_pattern({hello,id,1}, true, [local]),
     42 = id(42),
+    erlang:display({line,?LINE}),
     erts_internal:trace_pattern({hello,id,1}, false, [local]),
+    erlang:display({line,?LINE}),
     17 = id(17),
     ok.
 
@@ -1487,6 +1486,7 @@ basic_bs_match() ->
 
     <<A, A:16, B, B:32, C, C:64, D/float>> = id(Simple),
 
+
     A = 1,
     B = 2,
     C = 3,
@@ -1495,12 +1495,14 @@ basic_bs_match() ->
     ok.
 
 complex_bs_match() ->
-    14 = cbm_mixed(id(<<"alpha",1,
+    15 = cbm_mixed(id(<<"null",
+                        "alpha",1,
                         "beta",1,
                         "set_position_test",1,
                         "set_position_test",1.67/float,
                         "skip_bits",1:256,
-                        "get_binary_fixed16",128:128,
+                        "get_binary_fixed16",128:16/unit:8,
+                        "get_binary_fixed128",12345:128/unit:8,
                         "get_binary_variable",2,2:16, %% Size in bytes
                         "get_binary_variable",4,4:32,
                         "get_bits_fixed128",128:128,
@@ -1515,6 +1517,8 @@ complex_bs_match() ->
 
     ok.
 
+cbm_mixed(<<"null", Rest/binary>>) ->
+    cbm_mixed(Rest);
 cbm_mixed(<<"alpha", N, Rest/binary>>) ->
     cbm_mixed(Rest) + N;
 cbm_mixed(<<"beta", N, Rest/binary>>) ->
@@ -1527,6 +1531,9 @@ cbm_mixed(<<"skip_bits", _:256/bits, Rest/binary>>) ->
     cbm_mixed(Rest) + 1;
 cbm_mixed(<<"get_binary_fixed16", Bin:16/binary, Rest/binary>>) ->
     <<128:128>> = id(Bin),
+    cbm_mixed(Rest) + 1;
+cbm_mixed(<<"get_binary_fixed128", Bin:128/binary, Rest/binary>>) ->
+    <<12345:128/unit:8>> = id(Bin),
     cbm_mixed(Rest) + 1;
 cbm_mixed(<<"get_binary_variable", Size, Bin:Size/binary, Rest/binary>>) ->
     <<Size:(Size * 8)>> = id(Bin),
