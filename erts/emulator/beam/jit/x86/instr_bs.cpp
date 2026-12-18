@@ -194,10 +194,10 @@ void BeamModuleAssembler::emit_i_bs_start_match3(const ArgRegister &Src,
         emit_leave_runtime<Update::eHeapOnlyAlloc>();
 
         a.lea(ARG2, x86::qword_ptr(RET, TAG_PRIMARY_BOXED));
+        emit_compress_pointer(ARG2);
     }
 
     a.bind(next);
-    emit_compress_pointer(ARG2);
     mov_arg(Dst, ARG2);
 }
 
@@ -3209,11 +3209,10 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
                       emit_boxed_val(ctx, start_offset, offset_size));
                 is_ctx_valid = is_position_valid = false;
             } else {
-#if HALFWORD_HEAP
-                a.ud2();
-#endif
-                a.mov(RET, emit_boxed_val(ctx, end_offset));
-                a.mov(bin_position, emit_boxed_val(ctx, start_offset));
+                a.mov(rsize(RET, offset_size),
+                      emit_boxed_val(ctx, end_offset, offset_size));
+                a.mov(rsize(bin_position, offset_size),
+                      emit_boxed_val(ctx, start_offset, offset_size));
                 a.sub(RET, bin_position);
                 cmp(RET, size, tmp);
                 a.jl(resolve_beam_label(Fail));
