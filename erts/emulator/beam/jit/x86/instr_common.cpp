@@ -2138,20 +2138,33 @@ void BeamModuleAssembler::emit_is_eq_exact(const ArgLabel &Fail,
             x86::Gp boxed_ptr = emit_ptr_val(ARG2, ARG2);
 
             ERTS_CT_ASSERT(offsetof(ErlHeapBits, size) == sizeof(Eterm));
-            a.mov(ARG1, emit_boxed_val(boxed_ptr, sizeof(Eterm)));
+            emit_expand_pointer(boxed_ptr);
+            a.mov(rsize(ARG1, sizeof(ErlHeapBits::size)),
+                  emit_boxed_val(boxed_ptr,
+                                 sizeof(Eterm),
+                                 sizeof(ErlHeapBits::size)));
 
             Label not_sub_bits = a.new_label();
             if (masked_types<BeamTypeId::MaybeBoxed>(X) ==
                 BeamTypeId::Bitstring) {
-                a.cmp(emit_boxed_val(boxed_ptr), imm(HEADER_SUB_BITS));
+                a.cmp(emit_boxed_val(boxed_ptr, 0, sizeof(Eterm)),
+                      imm(HEADER_SUB_BITS));
             } else {
                 a.mov(RETd, emit_boxed_val(boxed_ptr, 0, sizeof(Uint32)));
                 a.cmp(RETd, imm(HEADER_SUB_BITS));
             }
             a.short_().jne(not_sub_bits);
 
-            a.mov(ARG1, emit_boxed_val(boxed_ptr, offsetof(ErlSubBits, end)));
-            a.sub(ARG1, emit_boxed_val(boxed_ptr, offsetof(ErlSubBits, start)));
+            const size_t start_size = sizeof(ErlSubBits::start);
+            const size_t end_size = sizeof(ErlSubBits::end);
+            a.mov(rsize(ARG1, start_size),
+                  emit_boxed_val(boxed_ptr,
+                                 offsetof(ErlSubBits, end),
+                                 end_size));
+            a.sub(rsize(ARG1, end_size),
+                  emit_boxed_val(boxed_ptr,
+                                 offsetof(ErlSubBits, start),
+                                 start_size));
 
             a.bind(not_sub_bits);
             if (masked_types<BeamTypeId::MaybeBoxed>(X) ==

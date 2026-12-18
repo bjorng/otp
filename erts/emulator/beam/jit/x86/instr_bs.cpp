@@ -208,7 +208,7 @@ void BeamModuleAssembler::emit_i_bs_match_string(const ArgRegister &Ctx,
     const UWord size = Bits.get();
     Label fail = resolve_beam_label(Fail);
     const size_t start_size = sizeof(ErlSubBits::start);
-    const size_t end_size = sizeof(ErlSubBits::start);
+    const size_t end_size = sizeof(ErlSubBits::end);
 
     mov_arg(ARG1, Ctx);
     emit_expand_pointer(ARG1);
@@ -442,7 +442,8 @@ void BeamModuleAssembler::emit_i_bs_get_binary_all2(const ArgRegister &Ctx,
 }
 
 void BeamGlobalAssembler::emit_bs_get_tail_shared() {
-    const size_t offset_size = sizeof(ErlSubBits::start);
+    const size_t start_size = sizeof(ErlSubBits::start);
+    const size_t end_size = sizeof(ErlSubBits::end);
     const size_t orig_size = sizeof(ErlSubBits::orig);
 
     emit_enter_runtime<Update::eHeapOnlyAlloc>();
@@ -457,12 +458,12 @@ void BeamGlobalAssembler::emit_bs_get_tail_shared() {
 
     a.mov(ARG4, emit_boxed_val(ARG1, offsetof(ErlSubBits, base_flags)));
     a.and_(ARG4, imm(~ERL_SUB_BITS_FLAG_MASK));
-    a.mov(rsize(ARG5, offset_size),
-          emit_boxed_val(ARG1, offsetof(ErlSubBits, start), offset_size));
+    a.mov(rsize(ARG5, start_size),
+          emit_boxed_val(ARG1, offsetof(ErlSubBits, start), start_size));
 
     /* Extracted size = end - start */
-    a.mov(rsize(ARG6, offset_size),
-          emit_boxed_val(ARG1, offsetof(ErlSubBits, end), offset_size));
+    a.mov(rsize(ARG6, end_size),
+          emit_boxed_val(ARG1, offsetof(ErlSubBits, end), end_size));
     a.sub(ARG6, ARG5);
 
     a.lea(ARG1, x86::qword_ptr(c_p, offsetof(Process, htop)));
@@ -498,13 +499,20 @@ void BeamModuleAssembler::emit_bs_get_tail(const ArgRegister &Ctx,
 /* Bits to skip are passed in RET */
 void BeamModuleAssembler::emit_bs_skip_bits(const ArgLabel &Fail,
                                             const ArgRegister &Ctx) {
-    mov_arg(ARG1, Ctx);
+    const size_t start_size = sizeof(ErlSubBits::start);
+    const size_t end_size = sizeof(ErlSubBits::end);
+    x86::Gp sized_RET = rsize(RET, start_size);
 
-    a.add(RET, emit_boxed_val(ARG1, offsetof(ErlSubBits, start)));
-    a.cmp(RET, emit_boxed_val(ARG1, offsetof(ErlSubBits, end)));
+    mov_arg(ARG1, Ctx);
+    emit_expand_pointer(ARG1);
+
+    a.add(sized_RET,
+          emit_boxed_val(ARG1, offsetof(ErlSubBits, start), start_size));
+    a.cmp(sized_RET, emit_boxed_val(ARG1, offsetof(ErlSubBits, end), end_size));
     a.ja(resolve_beam_label(Fail));
 
-    a.mov(emit_boxed_val(ARG1, offsetof(ErlSubBits, start)), RET);
+    a.mov(emit_boxed_val(ARG1, offsetof(ErlSubBits, start), start_size),
+          sized_RET);
 }
 
 void BeamModuleAssembler::emit_i_bs_skip_bits2(const ArgRegister &Ctx,
@@ -544,6 +552,7 @@ void BeamModuleAssembler::emit_bs_get_binary(const ArgWord heap_need,
 
         a.mov(ARG1, c_p);
         a.mov(ARG2, TMP_MEM1q);
+        emit_expand_pointer(ARG4);
         a.lea(ARG3, x86::qword_ptr(ARG4, -TAG_PRIMARY_BOXED));
         runtime_call<Eterm (*)(Process *, Uint, ErlSubBits *),
                      erts_bs_get_binary_2>();
@@ -3381,13 +3390,14 @@ void BeamModuleAssembler::emit_i_bs_match_test_heap(
                 is_ctx_valid = true;
             }
             if (!is_position_valid) {
-                a.mov(bin_position, emit_boxed_val(ctx, start_offset));
+                a.mov(rsize(bin_position, start_size),
+                      emit_boxed_val(ctx, start_offset, start_size));
                 is_position_valid = true;
             }
 
             a.mov(bin_base, emit_boxed_val(ctx, base_offset));
             a.and_(bin_base, imm(~ERL_SUB_BITS_FLAG_MASK));
-            a.add(emit_boxed_val(ctx, start_offset), imm(seg.size));
+            a.add(emit_boxed_val(ctx, start_offset, start_size), imm(seg.size));
             emit_read_integer(bin_base, bin_position, tmp, flags, bits, Dst);
 
             is_position_valid = false;
