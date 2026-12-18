@@ -1475,6 +1475,7 @@ test_is_function() ->
 test_bs_match() ->
     basic_bs_match(),
     complex_bs_match(),
+    halfword_bignums(),
 
     ok.
 
@@ -1560,6 +1561,26 @@ cbm_tail(<<16:16, Rest/binary-unit:16>>) ->
     Rest;
 cbm_tail(<<1:1, Rest/bits>>) ->
     Rest.
+
+halfword_bignums() ->
+    A = id((1 bsl 28) bor 7),
+    B = id((1 bsl 40) bor 12345),
+    C = id(-(1 bsl 28) - 3),
+    D = id(-(1 bsl 40) + 33),
+
+    Bin0 = <<((1 bsl 28) bor 7):40,
+             ((1 bsl 40) bor 12345):56,
+             (-(1 bsl 28) - 3):32,
+             (-(1 bsl 40) + 33):45>>,
+    <<A:40,B:56,C:32/signed,D:45/signed>> = id(Bin0),
+    erlang:display({line,?LINE}),
+
+    Bin1 = <<((1 bsl 28) bor 7):32,
+             (-(1 bsl 28) - 3):32>>,
+    <<A:32,C:32/signed>> = id(Bin1),
+    erlang:display({line,?LINE}),
+
+    ok.
 
 test_bs_construct() ->
     basic_bs_construct(),
