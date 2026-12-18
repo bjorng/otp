@@ -3005,6 +3005,36 @@ void BeamModuleAssembler::emit_read_integer(const x86::Gp bin_base,
     mov_arg(Dst, RET);
 }
 
+/* RET is an integer to store as a bignum. */
+void BeamGlobalAssembler::emit_store_extracted_integer_shared() {
+#if HALFWORD_HEAP
+    /* Save and restore registers that the caller might be dependent
+     * on. (See the named registers at the beginning of
+     * emit_i_bs_match_test_heap().)
+     */
+    static const x86::Gp save[] = {ARG1, ARG2, ARG3, ARG4};
+    constexpr size_t n = sizeof(save) / sizeof(save[0]);
+
+    a.sub(x86::rsp, imm(8 * n));
+    for (size_t i = 0; i < n; i++) {
+        a.mov(x86::qword_ptr(x86::rsp, 8 * i), save[i]);
+    }
+
+    emit_enter_runtime<eHeapOnlyAlloc>();
+    a.mov(ARG1, RET);
+    a.lea(ARG2, x86::qword_ptr(c_p, offsetof(Process, htop)));
+    runtime_call<Eterm (*)(Sint64 x, Eterm * *hpp), erts_sint64_to_big>();
+    emit_leave_runtime<eHeapOnlyAlloc>();
+
+    for (size_t i = 0; i < n; i++) {
+        a.mov(save[i], x86::qword_ptr(x86::rsp, 8 * i));
+    }
+    a.add(x86::rsp, imm(8 * n));
+
+    a.ret();
+#endif
+}
+
 void BeamModuleAssembler::emit_extract_integer(const x86::Gp bitdata,
                                                const x86::Gp tmp,
                                                Uint flags,
@@ -3103,6 +3133,9 @@ void BeamModuleAssembler::emit_extract_integer(const x86::Gp bitdata,
     a.bind(big);
     if (bits >= SMALL_BITS) {
         comment("store extracted integer as a bignum");
+#if HALFWORD_HEAP
+        safe_fragment_call(ga->get_store_extracted_integer_shared());
+#else
         if ((flags & BSF_SIGNED) == 0) {
             /* Unsigned segment. */
             a.mov(x86::qword_ptr(HTOP), make_pos_bignum_header(1));
@@ -3127,6 +3160,7 @@ void BeamModuleAssembler::emit_extract_integer(const x86::Gp bitdata,
         }
         a.lea(RET, x86::qword_ptr(HTOP, TAG_PRIMARY_BOXED));
         a.add(HTOP, imm(sizeof(Eterm[2])));
+#endif
     }
 
     a.bind(done);
